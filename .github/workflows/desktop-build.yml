@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-26
             arch: arm64
             label: mac-arm64
           - os: macos-15-intel
@@ -131,4 +131,4 @@ jobs:
           test "$(find . -name '*-setup.exe' | wc -l)" -eq 1
           find . \( -name '*.dmg' -o -name '*-setup.exe' \) -type f -print0 | xargs -0 sha256sum > SHA256SUMS.txt
           mapfile -d '' assets < <(find . \( -name '*.dmg' -o -name '*-setup.exe' \) -type f -print0)
-          gh release create "$TAG" --repo "$REPO" --verify-tag --prerelease --title "$TAG Windows & macOS preview" --notes "Windows x64, macOS Apple Silicon (arm64) and Intel (x64) preview. No Developer ID notarization or Windows signing. Tests use synthetic loopback endpoints only. Actual authorized gateway and physical Mac acceptance remain pending. Includes redacted diagnostic export and read-only environment check with official installation guidance." "${assets[@]}" SHA256SUMS.txt
+          gh release create "$TAG" --repo "$REPO" --verify-tag --prerelease --title "$TAG Windows & macOS preview" --notes "Windows x64, macOS Apple Silicon (arm64) and Intel (x64) preview. No Developer ID notarization or Windows signing. Tests use synthetic loopback endpoints only. Actual authorized gateway and physical Mac acceptance remain pending. Includes optional latency measurements, read-only per-key SubLane member usage and reference cost (synthetic login/API tests); unknown values are not zero. Actual SubLane compatibility still requires authorized gateway acceptance. Diagnostic export and environment check retained. macOS 13 Ventura or newer required." "${assets[@]}" SHA256SUMS.txt

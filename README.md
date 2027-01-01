@@ -39,7 +39,7 @@ Node.js 22+、Git、系统 OpenSSH 客户端。运行 npm ci、npm test、npm st
 ## v0.1.1 诊断和环境检查
 - 窗口底部与托盘菜单支持手动导出 JSON 诊断。只记录固定状态/错误码、系统和软件版本、最近200条事件与恢复结果；不采集服务器地址、账号、端口、模型名、API Key、SSH 公私钥、凭据、配置内容、文件路径或自由文本日志，不自动上传。
 - 环境检查识别系统 SSH 工具和 Codex CLI；打包版本自带 Electron 运行环境。缺少组件时提供官方安装指引，用户自行确认安装后重新检查；不暗中提升权限、不自动执行远程安装脚本。
-- 源码测试需要 Node.js 22；安装包用户无需额外安装 Node.js。Mac 最终预览需 Apple Silicon 或 Intel 对应 DMG；GitHub Actions 使用官方标准 Mac runner，分别测试与构建。Mac 预览使用 ad-hoc 签名，未经过 Developer ID 公证，务必核对项目来源及 SHA256，按 macOS 正常信任流程处理，不关闭系统安全措施。
+- 源码测试需要 Node.js 22；安装包用户无需额外安装 Node.js。Mac 需 macOS 13 Ventura 或更新系统（Electron 44+ 不再支持 macOS 12），并选择 Apple Silicon 或 Intel 对应 DMG；GitHub Actions 使用官方标准 Mac runner，分别测试与构建。Mac 预览使用 ad-hoc 签名，未经过 Developer ID 公证，务必核对项目来源及 SHA256，按 macOS 正常信任流程处理，不关闭系统安全措施。
 - 26 项自动化测试在 AMD 通过。Windows 与 Mac 发布以 CI 的每平台结果为准，真实 KVM 仍需已授权的 API 和受限设备 SSH 账号。
 
 - AMD 源码隐藏界面实际点按导出诊断，报告通过密钥、主机指纹、账号、模型名及地址的泄露检查；真实 Codex CLI 模拟 Responses 请求及正常恢复亦通过。
@@ -47,7 +47,7 @@ Node.js 22+、Git、系统 OpenSSH 客户端。运行 npm ci、npm test、npm st
 ## v0.1.2 packaging fix
 Explicitly disable electron-builder auto-publishing during build jobs. Only the dedicated verified-release job can publish, using the repository-scoped Actions token. The initial v0.1.1 tag is preserved; its three platform test steps passed but packaging failed because implicit publishing expected a personal token.
 
-## v0.1.3 速度与 SubLane 本人用量（开发预览）
+## v0.1.3 速度与 SubLane 本人用量（预览）
 - 连接后可测 SSH 建连时间和 API /models 往返时间；不调用模型生成，不消耗生成 Token。
 - 可选 SubLane 普通成员登录，仅通过本地隧道读取本人的 API Key 元数据和对应 Key 的用量（今日、7 天、30 天）。管理员会话拒绝；服务端无法证明 Key 隔离时不显示整账号统计。按服务端自然日与时区统计，UTC 今日在北京时间 08:00 切日；最多保留 90 天，价格不是账单。
 - 托盘和主界面显示输入、输出、缓存 Token、参考费用、更新时间。价格来自公开 /api/pricing；未知定价/未报告 Token/覆盖不足明确标记，不能替代账单。

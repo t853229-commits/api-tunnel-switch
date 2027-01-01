@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>通道开关</title><link rel="stylesheet" href="style.css"></head><body><main>
+<header><div class="logo">⇄</div><div><h1>通道开关</h1><p>专属 API · 安全连接</p></div><span class="pill" id="badge"><i></i><span id="status">未连接</span></span></header>
+<section class="card hero"><div class="eyebrow">当前连接</div><h2 id="modelLabel">尚未设置模型</h2><div class="sub" id="endpoint">配置完成后，一键连接</div><button class="primary" id="toggle">连接</button><p class="hint" id="reason">只转发指定端口，不影响其他网络。</p><div class="foot"><span>Codex 新会话自动切换</span><span>断开恢复原配置</span></div></section>
+<section class="card"><details id="settings"><summary><strong>连接设置</strong><span>管理设备与 API</span></summary><div class="fields">
+<label>服务器地址<input id="host" placeholder="例如：服务器 IP"></label><div class="split"><label>SSH 端口<input id="sshPort" type="number" min="1" max="65535"></label><label>专用账号<input id="user" placeholder="非管理员"></label></div>
+<label>SSH 主机指纹<input id="fingerprint" placeholder="SHA256:…"><small>由服务器管理员通过可信方式确认。</small></label>
+<div class="split"><label>本机端口<input id="localPort" type="number" min="1" max="65535"></label><label>目标端口<input id="remotePort" type="number" min="1" max="65535"></label></div>
+<div class="keyrow"><button class="secondary" id="gen">生成设备密钥</button><button class="secondary" id="copy">复制公钥</button><span id="keyStatus">未生成</span></div><small>将公钥交给管理员登记，不发送私钥。</small>
+<label>API 路径<input id="basePath" placeholder="/v1"></label><label>模型 ID<input id="model" placeholder="供应商提供的模型名称"></label>
+<label>API Key<input id="apiKey" type="password" autocomplete="off" placeholder="填写你的中转站 API Key"><small id="secretStatus">仅保存在系统加密存储。</small></label>
+<label class="check"><input type="checkbox" id="autoReconnect">意外断线时自动重连</label><button class="primary" id="save">保存设置</button></div></details></section>
+<footer><span>本地连接 · 不接管系统网络</span><button id="quit" class="link">完全退出</button></footer><p id="message" role="status"></p>
+</main><script src="renderer.js"></script></body></html>

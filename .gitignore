@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.env
+*.pem
+*.key
+known_hosts
+*.local.json

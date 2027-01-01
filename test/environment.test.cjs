@@ -1,0 +1,5 @@
+'use strict';
+const {test}=require('node:test');const assert=require('node:assert/strict'),path=require('node:path');const {detectCodex,official,codexCandidates}=require('../environment.cjs');
+test('read-only Codex detector reports missing without installing anything',()=>{const r=detectCodex({env:{PATH:''},home:path.join(process.cwd(),'fixture')},()=>{throw Error('must not run')},()=>false);assert.deepEqual(r,{state:'missing',version:'unknown'})});
+test('reports only version, never caller paths or command output',()=>{const dir=path.join(process.cwd(),'fixture'),opt={env:{PATH:dir},home:dir,platform:process.platform};const found=codexCandidates(opt)[0];const r=detectCodex(opt,()=>({status:0,stdout:'codex-cli 0.180.0-alpha.5.1\nprivate information'}),f=>f===found);assert.deepEqual(r,{state:'ready',version:'0.180.0-alpha.5.1'});assert(!JSON.stringify(r).includes('fixture'))});
+test('installer guidance points only to fixed official URLs',()=>{assert(official.codex.startsWith('https://learn.chatgpt.com/'));assert(official.sshWindows.startsWith('https://learn.microsoft.com/'));assert(official.sshMac.startsWith('https://support.apple.com/'))});

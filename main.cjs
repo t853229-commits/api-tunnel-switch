@@ -1,15 +1,15 @@
 'use strict';
-const {app,BrowserWindow,Tray,Menu,nativeImage,ipcMain,safeStorage,clipboard}=require('electron');
+const {app,BrowserWindow,Tray,Menu,nativeImage,ipcMain,safeStorage,clipboard,dialog,shell}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {fork}=require('node:child_process');
 const {atomic,readJSON,validate,assertKey,deviceKey,verifyHost,assertFree,apiProbe,ConfigTxn}=require('./core.cjs');
-const {Controller}=require('./controller.cjs');
+const {Controller}=require('./controller.cjs');const {official,checkEnvironment}=require('./environment.cjs');const {Diagnostics,classify,safeEvent,checkSshVersion}=require('./diagnostics.cjs');
 const arg=process.argv.indexOf('--auth-helper');
 const testArg=process.argv.indexOf('--isolated-test');const testMode=testArg!==-1&&(!app.isPackaged||process.env.ATS_ISOLATED_SMOKE==='1');const recoverSmoke=testMode&&process.argv.includes('--recover-smoke');const smokeMode=testMode&&(process.argv.includes('--smoke-test')||recoverSmoke);
 if(testArg!==-1){const d=process.argv[testArg+1];if(!testMode||!d||!path.isAbsolute(d)){app.exit(1);process.exit(1)}const real=fs.realpathSync(d),temp=fs.realpathSync(os.tmpdir());const rel=path.relative(temp,real);if(!/^ats-ui-[a-zA-Z0-9]+$/.test(rel)||!fs.existsSync(path.join(real,'smoke.json'))){app.exit(1);process.exit(1)}app.setPath('userData',real)}
 const data=app.getPath('userData'),cfgFile=path.join(data,'settings.json'),secretFile=path.join(data,'api-key.enc'),journal=path.join(data,'restore.json'),marker=path.join(data,'active.json'),keys=path.join(data,'device');
 const codexFile=path.join(testMode?path.join(data,'fake-codex'):process.env.CODEX_HOME||path.join(app.getPath('home'),'.codex'),'config.toml');
-const {protect,unprotect}=require('./secrets.cjs');
+const {protect,unprotect}=require('./secrets.cjs');const authDiag=path.join(data,'auth-diagnostic.json');const diag=new Diagnostics(path.join(data,'diagnostic-events.json'));
 function enc(s){return protect(s,safeStorage)}
 function dec(s){return unprotect(s,safeStorage)}
 function getKey(){return assertKey(dec(fs.readFileSync(secretFile,'utf8')))}
@@ -22,8 +22,8 @@ if(arg!==-1){
   const key=getKey();
   // Only provide this device's configured API key while the running tunnel is available.
   validate(s);
-  process.stdout.write(key+'\n',()=>app.exit(0));
- }catch(e){if(testMode)fs.writeFileSync(path.join(data,'helper-error.txt'),e.message);app.exit(1)}}).catch(()=>app.exit(1));
+  try{atomic(authDiag,JSON.stringify(safeEvent('auth_helper','ok')))}catch{};process.stdout.write(key+'\n',()=>app.exit(0));
+ }catch(e){try{atomic(authDiag,JSON.stringify(safeEvent('auth_helper',classify(e))))}catch{};if(testMode)fs.writeFileSync(path.join(data,'helper-error.txt'),e.message);app.exit(1)}}).catch(e=>{diag.failure('app',e);app.exit(1)});
 }else if(!app.requestSingleInstanceLock()){app.quit()}else{
  let win,tray,controller,quitting=false;
  const defaults={host:'',sshPort:22,user:'',localPort:10769,remotePort:10769,basePath:'/v1',fingerprint:'',model:'',autoReconnect:true};
@@ -41,15 +41,18 @@ if(arg!==-1){
  function authHelper(){const args=[...(app.isPackaged?[]:[app.getAppPath()]),...(testMode?['--isolated-test',data]:[]),'--auth-helper'];return {command:process.execPath,args}}
  function makeIcon(state){const status={connected:[40,200,151],connecting:[230,175,69],reconnecting:[230,175,69],error:[228,110,110],disconnected:[146,161,178]}[state]||[146,161,178];const b=Buffer.alloc(32*32*4);function px(x,y,rgb){if(x<0||y<0||x>=32||y>=32)return;const i=(y*32+x)*4;b[i]=rgb[2];b[i+1]=rgb[1];b[i+2]=rgb[0];b[i+3]=255}for(let y=2;y<30;y++)for(let x=2;x<30;x++){const dx=Math.max(0,7-x,x-24),dy=Math.max(0,7-y,y-24);if(dx*dx+dy*dy<=25)px(x,y,[39,52,74])}for(let x=8;x<=24;x++){px(x,15,[255,255,255]);px(x,16,[255,255,255])}for(let a=0;a<5;a++){for(let z=0;z<2;z++){px(8+a,15-a+z,[255,255,255]);px(8+a,16+a+z,[255,255,255]);px(24-a,15-a+z,[255,255,255]);px(24-a,16+a+z,[255,255,255])}}for(let y=18;y<32;y++)for(let x=18;x<32;x++){const d=(x-25)**2+(y-25)**2;if(d<=36)px(x,y,d>25?[255,255,255]:status)}return nativeImage.createFromBitmap(b,{width:32,height:32,scaleFactor:1})}
  const labels={connected:'已连接',connecting:'连接中',reconnecting:'自动重连中',error:'需要检查',disconnected:'未连接'};
- function update(s){if(s.state==='connected'){atomic(marker,JSON.stringify({pid:process.pid}));}else unmark();if(win&&!win.isDestroyed())win.webContents.send('state',s);if(tray){tray.setImage(makeIcon(s.state));tray.setToolTip('通道开关 · '+labels[s.state]);tray.setContextMenu(Menu.buildFromTemplate([{label:labels[s.state],enabled:false},{label:'打开面板',click:show},{type:'separator'},{label:'连接',enabled:!s.desired,click:()=>{void connect().catch(e=>controller.update('error',e.message))}},{label:'断开并恢复 Codex',enabled:s.desired||s.state==='error',click:()=>{void controller.disconnect()}},{type:'separator'},{label:'退出',click:()=>app.quit()}]))}}
+ function update(s){diag.record('state',s.state,s);if(s.state==='error'||s.state==='reconnecting')diag.failure('state',s.reason);if(s.state==='connected'){atomic(marker,JSON.stringify({pid:process.pid}));}else unmark();if(win&&!win.isDestroyed())win.webContents.send('state',s);if(tray){tray.setImage(makeIcon(s.state));tray.setToolTip('通道开关 · '+labels[s.state]);tray.setContextMenu(Menu.buildFromTemplate([{label:labels[s.state],enabled:false},{label:'打开面板',click:show},{type:'separator'},{label:'连接',enabled:!s.desired,click:()=>{void connect().catch(e=>controller.update('error',e.message))}},{label:'断开并恢复 Codex',enabled:s.desired||s.state==='error',click:()=>{void controller.disconnect()}},{type:'separator'},{label:'导出诊断报告',click:()=>{show();void exportDiagnostics().catch(e=>diag.failure('export',e))}},{label:'退出',click:()=>app.quit()}]))}}
  function show(){if(win&&!win.isDestroyed()){win.show();win.focus()}}
- async function connect(){const c=validate(settings());return controller.connect(c,getKey())}
+ async function trace(stage,fn){diag.record(stage,'start');try{const v=await fn();diag.record(stage,'ok');return v}catch(e){diag.failure(stage,e);throw e}}
+ async function connect(){const c=await trace('settings',()=>validate(settings()));const k=await trace('credential',()=>getKey());return controller.connect(c,k)}
+ async function exportDiagnostics(){const flags={configSaved:fs.existsSync(cfgFile),apiKeyStored:fs.existsSync(secretFile),deviceKeyPresent:fs.existsSync(path.join(keys,'id_ed25519.pub')),restorePending:fs.existsSync(journal),keyEncryptionAvailable:process.platform==='win32'||safeStorage.isEncryptionAvailable()};let helperEvent;try{helperEvent=readJSON(authDiag)}catch{};const report=diag.report({version:app.getVersion(),flags,status:controller.status(),helperEvent,sshVersion:checkSshVersion(),codexVersion:checkEnvironment().codex.version});let file;if(smokeMode){file=path.join(data,'diagnostic-export.json')}else{const result=await dialog.showSaveDialog(win,{title:'导出脱敏诊断报告',defaultPath:'通道开关诊断-'+new Date().toISOString().slice(0,10)+'.json',filters:[{name:'诊断报告',extensions:['json']}]});if(result.canceled||!result.filePath)return {saved:false};file=result.filePath}atomic(file,JSON.stringify(report,null,2));diag.record('export','ok');return {saved:true}}
  function check(event){if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('invalid renderer')}
- function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{check(event);try{return {ok:true,data:await fn(...args)}}catch(e){return {ok:false,error:e.message}}})}
+ function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{check(event);try{return {ok:true,data:await fn(...args)}}catch(e){diag.failure(name==='save'?'settings':name==='key'?'device_key':name==='connect'?'credential':name==='export'?'export':'app',e);return {ok:false,error:e.message}}})}
  app.whenReady().then(()=>{
-  fs.mkdirSync(data,{recursive:true,mode:0o700});unmark();
-  const txn=new ConfigTxn(codexFile,journal,enc,dec);
-  controller=new Controller({txn,helper:authHelper(),prepare:async c=>{await assertFree(c.localPort);const k=await deviceKey(keys);const known=await verifyHost(c,keys);return {key:k.key,known}},spawnGuard:guardedSpawn,probe:apiProbe});
+  fs.mkdirSync(data,{recursive:true,mode:0o700});diag.record('app','start');unmark();
+  const originalTxn=new ConfigTxn(codexFile,journal,enc,dec);
+  const txn={activate:(...args)=>{diag.record('codex','start');try{const r=originalTxn.activate(...args);diag.record('codex','ok');return r}catch(e){diag.failure('codex',e);throw e}},restore:()=>{try{const r=originalTxn.restore();diag.record('restore',r==='none'?'not_needed':r==='already-restored'?'already_restored':r);return r}catch(e){diag.failure('restore',e);throw e}}};
+  controller=new Controller({txn,helper:authHelper(),prepare:async c=>{await trace('port',()=>assertFree(c.localPort));const k=await trace('device_key',()=>deviceKey(keys));const known=await trace('host_key',()=>verifyHost(c,keys));return {key:k.key,known}},spawnGuard:(...args)=>{diag.record('ssh','start');try{const g=guardedSpawn(...args);g.ready=g.ready.then(()=>{diag.record('ssh','ok')},e=>{diag.failure('ssh',e);throw e});return g}catch(e){diag.failure('ssh',e);throw e}},probe:(c,k)=>trace('api',()=>apiProbe(c,k))});
   if(!smokeMode){tray=new Tray(makeIcon('disconnected'));tray.on('click',show);tray.on('double-click',show);}
   win=new BrowserWindow({width:570,height:660,minWidth:480,minHeight:540,show:false,title:'通道开关',backgroundColor:'#f5f7fa',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
@@ -61,12 +64,15 @@ if(arg!==-1){
   handle('copy',()=>{const p=path.join(keys,'id_ed25519.pub');if(!fs.existsSync(p))throw Error('请先生成公钥');clipboard.writeText(fs.readFileSync(p,'utf8').trim());return true});
   handle('connect',async()=>{await connect();return controller.status()});
   handle('disconnect',async()=>{await controller.disconnect();return controller.status()});
+  handle('environment',()=>checkEnvironment());
+  handle('install-guide',async kind=>{if(kind==='codex')await shell.openExternal(official.codex);else if(kind==='ssh')await shell.openExternal(process.platform==='win32'?official.sshWindows:official.sshMac);else throw Error('invalid component');return true});
+  handle('export',exportDiagnostics);
   handle('quit',()=>{app.quit();return true});
   controller.recover();update(controller.status());
   if(recoverSmoke){void (async()=>{const assert=require('node:assert/strict');assert.equal(controller.state,'disconnected');assert.equal(fs.readFileSync(codexFile,'utf8'),'# isolated fixture\nmodel="original"\nmodel_provider="openai"\n');assert(!fs.existsSync(journal));assert(!fs.existsSync(marker));await assertFree(JSON.parse(fs.readFileSync(path.join(data,'smoke.json'))).config.localPort);atomic(path.join(data,'recovery-result.json'),JSON.stringify({ok:true,restored:true,portReleased:true}));app.quit()})().catch(e=>{atomic(path.join(data,'recovery-result.json'),JSON.stringify({ok:false,error:e.message}));app.quit()});}else if(smokeMode){void win.loadFile('index.html').then(()=>smokeTest(win,controller,makeIcon,authHelper)).catch(async e=>{atomic(path.join(data,'smoke-result.json'),JSON.stringify({ok:false,error:e.message}));await controller.disconnect();app.quit()});}else{win.loadFile('index.html');win.once('ready-to-show',()=>win.show());}
   app.on('second-instance',show);app.on('activate',show);
   app.on('before-quit',e=>{if(quitting)return;e.preventDefault();quitting=true;void controller.disconnect().finally(()=>{unmark();tray?.destroy();app.quit()})});
- }).catch(()=>app.exit(1));
+ }).catch(e=>{diag.failure('app',e);app.exit(1)});
 }
 
 async function smokeTest(win,controller,makeIcon,authHelper){
@@ -84,7 +90,7 @@ async function smokeTest(win,controller,makeIcon,authHelper){
  assert(!makeIcon('connected').isEmpty());assert(fs.existsSync(journal));assert(!fs.readFileSync(codexFile,'utf8').includes(f.key));
  const h=authHelper();const auth=await new Promise((resolve,reject)=>{const c=spawn(h.command,h.args,{windowsHide:true,stdio:['ignore','pipe','ignore']});let s='';const t=setTimeout(()=>{c.kill();reject(Error('auth helper timeout'))},18000);c.stdout.on('data',b=>s+=b.toString());c.once('error',reject);c.on('close',code=>{clearTimeout(t);code===0?resolve(s.trim()):reject(Error('auth helper failed '+code))})});assert.equal(auth,f.key);
  await wait(()=>run('document.getElementById("status").textContent==="已连接"'));
- await sleep(800);const img=await win.capturePage();fs.writeFileSync(path.join(data,'connected.png'),img.toPNG());
+ await run('document.getElementById("diagnostic").click()');await wait(()=>fs.existsSync(path.join(data,'diagnostic-export.json')));const report=fs.readFileSync(path.join(data,'diagnostic-export.json'),'utf8');assert(!report.includes(f.key)&&!report.includes(f.config.fingerprint)&&!report.includes(f.config.model)&&!report.includes(f.config.user)&&!report.includes(f.config.host));assert(JSON.parse(report).events.some(x=>x.stage==='ssh'&&x.code==='ok'));await sleep(800);const img=await win.capturePage();fs.writeFileSync(path.join(data,'connected.png'),img.toPNG());
  // Signal the harness to run its isolated Codex check if requested.
  atomic(path.join(data,'smoke-ready.json'),JSON.stringify({config:codexFile,desktop:true,keyHelper:true}));
  if(f.pauseForCodex)await wait(()=>fs.existsSync(path.join(data,'codex-check-done')),40000);

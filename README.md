@@ -35,3 +35,11 @@ Node.js 22+、Git、系统 OpenSSH 客户端。运行 npm ci、npm test、npm st
 - 最终打包的 Windows x64 EXE 实测：隐藏界面→真实回环 SSH→真实 Codex CLI 模拟 Responses→断开恢复成功；强制结束打包应用后 SSH 端口释放，重开恢复原文件。并发无关配置/注释保留，管理字段冲突不覆盖。
 - 本地 NSIS 安装包：dist/api-tunnel-switch-0.1.0-x64-setup.exe；SHA256 7047854FDC419850DDFAD7EE3DEDE63F46265AE4523E04B88218873AAF080213；未签名。
 - 界面截图为模拟连接，不是实网连接：[preview.png](docs/preview.png)。
+
+## v0.1.1 诊断和环境检查
+- 窗口底部与托盘菜单支持手动导出 JSON 诊断。只记录固定状态/错误码、系统和软件版本、最近200条事件与恢复结果；不采集服务器地址、账号、端口、模型名、API Key、SSH 公私钥、凭据、配置内容、文件路径或自由文本日志，不自动上传。
+- 环境检查识别系统 SSH 工具和 Codex CLI；打包版本自带 Electron 运行环境。缺少组件时提供官方安装指引，用户自行确认安装后重新检查；不暗中提升权限、不自动执行远程安装脚本。
+- 源码测试需要 Node.js 22；安装包用户无需额外安装 Node.js。Mac 最终预览需 Apple Silicon 或 Intel 对应 DMG；GitHub Actions 使用官方标准 Mac runner，分别测试与构建。Mac 预览使用 ad-hoc 签名，未经过 Developer ID 公证，务必核对项目来源及 SHA256，按 macOS 正常信任流程处理，不关闭系统安全措施。
+- 26 项自动化测试在 AMD 通过。Windows 与 Mac 发布以 CI 的每平台结果为准，真实 KVM 仍需已授权的 API 和受限设备 SSH 账号。
+
+- AMD 源码隐藏界面实际点按导出诊断，报告通过密钥、主机指纹、账号、模型名及地址的泄露检查；真实 Codex CLI 模拟 Responses 请求及正常恢复亦通过。

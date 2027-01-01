@@ -43,3 +43,6 @@ Node.js 22+、Git、系统 OpenSSH 客户端。运行 npm ci、npm test、npm st
 - 26 项自动化测试在 AMD 通过。Windows 与 Mac 发布以 CI 的每平台结果为准，真实 KVM 仍需已授权的 API 和受限设备 SSH 账号。
 
 - AMD 源码隐藏界面实际点按导出诊断，报告通过密钥、主机指纹、账号、模型名及地址的泄露检查；真实 Codex CLI 模拟 Responses 请求及正常恢复亦通过。
+
+## v0.1.2 packaging fix
+Explicitly disable electron-builder auto-publishing during build jobs. Only the dedicated verified-release job can publish, using the repository-scoped Actions token. The initial v0.1.1 tag is preserved; its three platform test steps passed but packaging failed because implicit publishing expected a personal token.

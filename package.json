@@ -1,14 +1,14 @@
 {
   "name": "api-tunnel-switch",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local SSH API connection and reversible Codex provider switch",
   "main": "main.cjs",
   "private": true,
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.cjs",
-    "dist": "electron-builder --win nsis --x64",
-    "dist:mac": "electron-builder --mac dmg"
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg --publish never"
   },
   "dependencies": {
     "@iarna/toml": "2.2.5"

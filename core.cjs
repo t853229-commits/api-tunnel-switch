@@ -31,10 +31,56 @@ async function verifyHost(c,folder){const result=await execute(sshExe('ssh-keysc
 function assertFree(port){return new Promise((resolve,reject)=>{const s=net.createServer();s.once('error',()=>reject(Error('本地端口已被占用，未启动隧道')));s.listen({host:'127.0.0.1',port,exclusive:true},()=>s.close(resolve))})}
 function sshArgs(c,key,known){return ['-F','none','-v','-N','-T','-o','BatchMode=yes','-o','IdentitiesOnly=yes','-o','PasswordAuthentication=no','-o','KbdInteractiveAuthentication=no','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='+known,'-o','GlobalKnownHostsFile=none','-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=10','-o','ServerAliveCountMax=2','-o','ConnectTimeout=8','-o','ForwardAgent=no','-o','ForwardX11=no','-i',key,'-p',String(c.sshPort),'-L','127.0.0.1:'+c.localPort+':127.0.0.1:'+c.remotePort,c.user+'@'+c.host]}
 function apiProbe(c,key){assertKey(key);return new Promise((resolve,reject)=>{const req=http.request({host:'127.0.0.1',port:c.localPort,path:c.basePath+'/models',method:'GET',agent:false,headers:{Authorization:'Bearer '+key,Accept:'application/json'},timeout:5000},res=>{let size=0;const chunks=[];res.on('data',b=>{size+=b.length;if(size>1024*1024){req.destroy(Error('模型列表过大'))}else chunks.push(b)});res.on('end',()=>{if(res.statusCode!==200)return reject(Error('API 检查失败（HTTP '+res.statusCode+'）'));try{const body=JSON.parse(Buffer.concat(chunks));if(!Array.isArray(body.data)||!body.data.some(x=>x&&x.id===c.model))return reject(Error('模型列表未包含所选模型'));resolve(true)}catch{reject(Error('API 模型列表格式异常'))}})});req.on('timeout',()=>req.destroy(Error('API 检查超时')));req.on('error',()=>reject(Error('API 不可达')));req.end()})}
+function rootField(lines,k){const header=lines.findIndex(s=>/^\s*\[/.test(s));const limit=header===-1?lines.length:header;const pattern=new RegExp('^\\s*(?:'+k+'|"'+k+'"|\\\''+k+'\\\')\\s*=');const indexes=[];for(let i=0;i<limit;i++)if(pattern.test(lines[i]))indexes.push(i);if(indexes.length>1)throw Error('Codex 根配置字段重复或格式复杂，已停止');return indexes.length?indexes[0]:-1}
+function commentSuffix(line){let quote='',escaped=false;for(let i=0;i<line.length;i++){const c=line[i];if(quote){if(quote==='"'&&escaped){escaped=false;continue}if(quote==='"'&&c==='\\'){escaped=true;continue}if(c===quote)quote='';continue}if(c==='"'||c==="'"){quote=c;continue}if(c==='#')return ' '+line.slice(i)}return ''}
+function patchManaged(before,target){
+ const eq=require('node:util').isDeepStrictEqual;
+ const source=before.toString('utf8'),bom=source.startsWith('\uFEFF')?'\uFEFF':'',text=source.replace(/^\uFEFF/,'');
+ const nl=text.includes('\r\n')?'\r\n':'\n',lines=text.split(/\r?\n/),original=TOML.parse(text);
+ for(const k of ['model','model_provider']){
+  const at=rootField(lines,k);const value=TOML.stringify({[k]:target[k]}).trimEnd();
+  if(Object.hasOwn(original,k)){if(at<0)throw Error('无法安全定位 Codex 根字段，未修改');try{if(!eq(TOML.parse(lines[at])[k],original[k]))throw Error('complex')}catch{throw Error('Codex 模型字段不是单行配置，未修改')}lines[at]=value+commentSuffix(lines[at]);}
+  else{if(at!==-1)throw Error('Codex 根配置结构复杂，未修改');lines.unshift(value)}
+ }
+ const block=TOML.stringify({model_providers:{[PROVIDER]:target.model_providers[PROVIDER]}}).trimEnd().replace(/\n/g,nl);
+ const candidate=Buffer.from(bom+lines.join(nl)+nl+block+nl,'utf8');
+ let parsed;try{parsed=TOML.parse(candidate.toString('utf8').replace(/^\uFEFF/,''))}catch{throw Error('Codex 配置格式无法安全追加供应商，未修改')}
+ if(!eq(parsed,target))throw Error('Codex 其他配置可能被影响，已停止');
+ return candidate;
+}
+function mergeExternalEdits(before,after,current){
+ const eq=require('node:util').isDeepStrictEqual;
+ const parse=b=>TOML.parse(b.toString('utf8').replace(/^\uFEFF/,''));
+ const original=parse(before),expected=parse(after),now=parse(current);
+ for(const k of ['model','model_provider'])if(!eq(now[k],expected[k]))throw Error('Codex 模型或供应商已被其他程序修改，未覆盖，请人工核对。');
+ if(!eq(now.model_providers?.[PROVIDER],expected.model_providers?.[PROVIDER]))throw Error('Codex 受管理供应商已被其他程序修改，未覆盖，请人工核对。');
+ const target=parse(current);
+ for(const k of ['model','model_provider']){if(Object.hasOwn(original,k))target[k]=original[k];else delete target[k]}
+ delete target.model_providers[PROVIDER];if(!Object.keys(target.model_providers).length&&!Object.hasOwn(original,'model_providers'))delete target.model_providers;
+ const currentText=current.toString('utf8'),newline=currentText.includes('\r\n')?'\r\n':'\n';
+ const bom=currentText.startsWith('\uFEFF')?'\uFEFF':'';let lines=currentText.replace(/^\uFEFF/,'').split(/\r?\n/);const expectedLines=after.toString('utf8').replace(/^\uFEFF/,'').split(/\r?\n/);const originalLines=before.toString('utf8').replace(/^\uFEFF/,'').split(/\r?\n/);
+ function uniqueMatch(needle,limit=lines.length){const matches=[];for(let i=0;i+needle.length<=limit;i++)if(needle.every((s,j)=>lines[i+j]===s))matches.push(i);if(matches.length!==1)throw Error('Codex 配置格式已被其他程序修改，未覆盖，请人工核对。');return matches[0]}
+ function table(s){return /^\s*\[/.test(s)}
+ for(const k of ['model','model_provider']){
+  const prior=expectedLines.find(l=>l.startsWith(k+' = '));if(!prior)throw Error('缺少已写入的配置字段');
+  const firstTable=lines.findIndex(table),at=uniqueMatch([prior],firstTable===-1?lines.length:firstTable);
+  const originalIndex=rootField(originalLines,k);if(Object.hasOwn(original,k)&&originalIndex<0)throw Error('无法安全定位原始配置字段');const replacement=Object.hasOwn(original,k)?[originalLines[originalIndex]]:[];
+  lines.splice(at,1,...replacement);
+ }
+ const header=/^\s*\[model_providers\.api_tunnel_switch(?:\.auth)?\]\s*$/;
+ const sections=[];
+ for(let i=0;i<expectedLines.length;i++)if(header.test(expectedLines[i])){let end=i+1;while(end<expectedLines.length&&!table(expectedLines[end]))end++;while(end>i+1&&expectedLines[end-1]==='')end--;sections.push(expectedLines.slice(i,end))}
+ if(sections.length!==2)throw Error('受管理配置结构无法安全识别');
+ for(const section of sections){const at=uniqueMatch(section);lines.splice(at,section.length)}
+ const candidate=Buffer.from(bom+lines.join(newline),'utf8');
+ if(!eq(parse(candidate),target))throw Error('无法保留外部配置而安全恢复，未覆盖，请人工核对。');
+ return candidate;
+}
+
 class ConfigTxn{
  constructor(file,journal,seal,open){this.file=file;this.journal=journal;this.seal=seal;this.open=open}
  inspect(){return readJSON(this.journal)}
- activate(c,helper){if(this.inspect())throw Error('存在未恢复的 Codex 配置');const before=regularRead(this.file);let doc=TOML.parse(before.buf.toString('utf8').replace(/^\uFEFF/,''));if(doc.model_providers?.[PROVIDER])throw Error('存在同名供应商配置，拒绝覆盖');doc.model=c.model;doc.model_provider=PROVIDER;doc.model_providers??={};doc.model_providers[PROVIDER]={name:'API Tunnel Switch',base_url:'http://127.0.0.1:'+c.localPort+c.basePath,wire_api:'responses',requires_openai_auth:false,auth:{command:helper.command,args:helper.args,timeout_ms:10000,refresh_interval_ms:0}};const after=Buffer.from(TOML.stringify(doc),'utf8');TOML.parse(after.toString());const j={version:1,file:this.file,exists:before.exists,mode:before.mode,beforeHash:hash(before.buf),afterHash:hash(after),before:this.seal(before.buf.toString('base64'))};atomic(this.journal,JSON.stringify(j));const now=regularRead(this.file);if(now.exists!==before.exists||hash(now.buf)!==j.beforeHash)throw Error('Codex 配置在同时被修改，已停止');atomic(this.file,after);if(before.exists&&process.platform!=='win32')fs.chmodSync(this.file,before.mode);}
- restore(){const j=this.inspect();if(!j)return 'none';if(j.version!==1||j.file!==this.file)throw Error('恢复日志与配置路径不一致');const now=regularRead(this.file),digest=hash(now.buf);if(now.exists===j.exists&&digest===j.beforeHash){remove(this.journal);return 'already-restored'}if(!now.exists||digest!==j.afterHash)throw Error('Codex 配置已被其他程序修改，未覆盖。请先人工核对恢复日志。');const b=Buffer.from(this.open(j.before),'base64');if(hash(b)!==j.beforeHash)throw Error('恢复内容校验失败');if(j.exists){atomic(this.file,b);if(process.platform!=='win32')fs.chmodSync(this.file,j.mode)}else remove(this.file);remove(this.journal);return 'restored'}
+ activate(c,helper){if(this.inspect())throw Error('存在未恢复的 Codex 配置');const before=regularRead(this.file);let doc=TOML.parse(before.buf.toString('utf8').replace(/^\uFEFF/,''));if(doc.model_providers?.[PROVIDER])throw Error('存在同名供应商配置，拒绝覆盖');doc.model=c.model;doc.model_provider=PROVIDER;doc.model_providers??={};doc.model_providers[PROVIDER]={name:'API Tunnel Switch',base_url:'http://127.0.0.1:'+c.localPort+c.basePath,wire_api:'responses',requires_openai_auth:false,auth:{command:helper.command,args:helper.args,timeout_ms:10000,refresh_interval_ms:0}};const after=patchManaged(before.buf,doc);const j={version:1,file:this.file,exists:before.exists,mode:before.mode,beforeHash:hash(before.buf),afterHash:hash(after),before:this.seal(before.buf.toString('base64')),after:this.seal(after.toString('base64'))};atomic(this.journal,JSON.stringify(j));const now=regularRead(this.file);if(now.exists!==before.exists||hash(now.buf)!==j.beforeHash)throw Error('Codex 配置在同时被修改，已停止');atomic(this.file,after);if(before.exists&&process.platform!=='win32')fs.chmodSync(this.file,before.mode);}
+ restore(){const j=this.inspect();if(!j)return 'none';if(j.version!==1||j.file!==this.file)throw Error('恢复日志与配置路径不一致');const now=regularRead(this.file),digest=hash(now.buf);if(now.exists===j.exists&&digest===j.beforeHash){remove(this.journal);return 'already-restored'}const b=Buffer.from(this.open(j.before),'base64');if(hash(b)!==j.beforeHash)throw Error('恢复内容校验失败');if(!now.exists)throw Error('Codex 配置已被其他程序删除，未覆盖，请人工核对。');if(digest!==j.afterHash){if(!j.after)throw Error('Codex 配置已被其他程序修改，未覆盖，请人工核对。');const a=Buffer.from(this.open(j.after),'base64');if(hash(a)!==j.afterHash)throw Error('恢复内容校验失败');const merged=mergeExternalEdits(b,a,now.buf);if(hash(regularRead(this.file).buf)!==digest)throw Error('Codex 配置正在被其他程序修改，未覆盖');atomic(this.file,merged);if(process.platform!=='win32')fs.chmodSync(this.file,now.mode);remove(this.journal);return 'merged'}if(j.exists){atomic(this.file,b);if(process.platform!=='win32')fs.chmodSync(this.file,j.mode)}else remove(this.file);remove(this.journal);return 'restored'}
 }
 module.exports={atomic,readJSON,validate,assertKey,deviceKey,verifyHostLine,verifyHost,assertFree,sshArgs,sshExe,apiProbe,ConfigTxn,PROVIDER};

@@ -33,7 +33,7 @@ function estimate(models,totals,catalog,coveragePartial){
  if(microUsd>BigInt(Number.MAX_SAFE_INTEGER))return {usd:null,status:'unknown',matchedRequests:0};
  return {usd:Number(microUsd)/1000000,status:!coveragePartial&&matched===totals.requests?'complete':'partial',matchedRequests:matched};
 }
-function safeZone(z){if(typeof z!=='string'||z.length>64||!/^[A-Za-z0-9_+\-/]+$/.test(z))return 'UTC';try{new Intl.DateTimeFormat('en-US',{timeZone:z}).format();return z}catch{return 'UTC'}}
+function safeZone(z){if(typeof z!=='string'||z.length>64||!/^[A-Za-z0-9_+\-/]+$/.test(z))return '未确认';try{new Intl.DateTimeFormat('en-US',{timeZone:z}).format();return z}catch{return '未确认'}}
 function summarize(stats,catalog,keyID,days,nowSeconds=Math.floor(Date.now()/1000)){
  if(!DAYS.has(days)||!Array.isArray(stats?.keys)||stats.keys.length!==1||String(stats.keys[0]?.id)!==String(keyID))throw new UsageError('key_scope_unsupported');
  const totals=normalizeMetrics(stats.totals),key=normalizeMetrics(stats.keys[0]);if(!sameMetric(totals,key))throw new UsageError('key_scope_mismatch');

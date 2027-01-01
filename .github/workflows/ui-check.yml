@@ -1,0 +1,25 @@
+name: Fast desktop UI check
+on:
+  push:
+    branches: ['feature/simple-onboarding-ui']
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.14.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node node_modules/electron/install.js
+      - run: npm test
+      - run: node test/ui-smoke.cjs
+      - shell: pwsh
+        run: |
+          $env:ATS_PROFILE_SMOKE='1'
+          node test/ui-smoke.cjs

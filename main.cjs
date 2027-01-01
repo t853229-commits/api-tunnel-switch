@@ -110,26 +110,29 @@ async function smokeTest(win,controller,makeIcon,authHelper){
  const initial=Buffer.from('# isolated fixture\nmodel="original"\nmodel_provider="openai"\n');
  atomic(codexFile,initial);
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
- const wait=async(predicate,timeout=20000)=>{const end=Date.now()+timeout;while(Date.now()<end){if(await predicate())return;await sleep(100)}throw Error('UI state wait timed out: '+controller.state+' '+controller.reason)};
+ let smokeStage='initialization';
+ const wait=async(predicate,timeout=20000)=>{const end=Date.now()+timeout;while(Date.now()<end){if(await predicate())return;await sleep(100)}let ui={};try{ui=await run('({ready:document.body.dataset.ready||null,quickHidden:document.querySelector(".quick")?.hidden,hasSettings:!!document.getElementById("settings"),toggleDisabled:document.getElementById("toggle")?.disabled,status:document.getElementById("status")?.textContent,message:document.getElementById("message")?.textContent,endpoint:document.getElementById("endpoint")?.textContent})')}catch{}throw Error('UI stage '+smokeStage+' timed out: '+controller.state+' '+JSON.stringify(ui)+' cfg='+fs.existsSync(cfgFile)+' secret='+fs.existsSync(secretFile))};
  const run=js=>win.webContents.executeJavaScript(js);
- await wait(()=>run('document.body.dataset.ready==="true"&&!document.querySelector(".quick").hidden'));
+ smokeStage='renderer ready';await wait(()=>run('document.body.dataset.ready==="true"&&!document.querySelector(".quick").hidden'));
  if(process.env.ATS_PROFILE_SMOKE==='1'){
- await run('document.getElementById("chooseProfile").click()');await wait(()=>run('!document.getElementById("importForm").hidden'));
+ smokeStage='choose profile';await run('document.getElementById("chooseProfile").click()');await wait(()=>run('!document.getElementById("importForm").hidden'));
  await run('document.getElementById("profilePass").value='+JSON.stringify(f.passphrase)+';document.getElementById("importProfile").click()');
  }else{
  await run('document.getElementById("settings").open=true');
  await run('(()=>{const cfg='+JSON.stringify(f.config)+';for(const [k,v] of Object.entries(cfg)){const el=document.getElementById(k);if(el){if(el.type==="checkbox")el.checked=!!v;else el.value=v}}document.getElementById("apiKey").value='+JSON.stringify(f.key)+';document.getElementById("save").click()})()');
  }
- await wait(()=>fs.existsSync(cfgFile)&&fs.existsSync(secretFile));
- await run('document.getElementById("toggle").click()');await wait(()=>controller.state==='connected');if(process.env.ATS_PROFILE_SMOKE==='1'){assert.equal(controller.config.model,'mock-model');await wait(()=>run('document.getElementById("modelChoice").options.length>=1'))}
+ smokeStage='save/import state';
+ await wait(async()=>fs.existsSync(cfgFile)&&fs.existsSync(secretFile)&&await run('!document.getElementById("toggle").disabled&&document.querySelector(".quick").hidden&&document.getElementById("endpoint").textContent.startsWith("127.0.0.1:")'));
+ // Wait for the renderer IPC completion before clicking; a durable file alone is not a ready UI.
+ smokeStage='connect';await run('document.getElementById("toggle").click()');await wait(()=>controller.state==='connected');if(process.env.ATS_PROFILE_SMOKE==='1'){assert.equal(controller.config.model,'mock-model');await wait(()=>run('document.getElementById("modelChoice").options.length>=1'))}
  assert(!makeIcon('connected').isEmpty());assert(fs.existsSync(journal));assert(!fs.readFileSync(codexFile,'utf8').includes(f.key));
  const h=authHelper();const auth=await new Promise((resolve,reject)=>{const c=spawn(h.command,h.args,{windowsHide:true,stdio:['ignore','pipe','ignore']});let s='';const t=setTimeout(()=>{c.kill();reject(Error('auth helper timeout'))},18000);c.stdout.on('data',b=>s+=b.toString());c.once('error',reject);c.on('close',code=>{clearTimeout(t);code===0?resolve(s.trim()):reject(Error('auth helper failed '+code))})});assert.equal(auth,f.key);
- await wait(()=>run('document.getElementById("status").textContent==="已连接"'));
- await run('document.getElementById("diagnostic").click()');await wait(()=>fs.existsSync(path.join(data,'diagnostic-export.json')));const report=fs.readFileSync(path.join(data,'diagnostic-export.json'),'utf8');assert(!report.includes(f.key)&&!report.includes(f.config.fingerprint)&&!report.includes(f.config.model)&&!report.includes(f.config.user)&&!report.includes(f.config.host));assert(JSON.parse(report).events.some(x=>x.stage==='ssh'&&x.code==='ok'));await run('document.getElementById("usagePanel").open=true;document.getElementById("usageLogin").click()');await wait(()=>run('document.getElementById("usageInput").textContent==="1,000"'),25000);assert.equal(await run('document.getElementById("usageOutput").textContent'),'300');await run('document.getElementById("speedTest").click()');await wait(()=>run('document.getElementById("apiLatency").textContent.includes("ms")'));await sleep(800);const img=await win.capturePage();fs.writeFileSync(path.join(data,'connected.png'),img.toPNG());
+ smokeStage='connected badge';await wait(()=>run('document.getElementById("status").textContent==="已连接"'));
+ smokeStage='diagnostics';await run('document.getElementById("diagnostic").click()');await wait(()=>fs.existsSync(path.join(data,'diagnostic-export.json')));const report=fs.readFileSync(path.join(data,'diagnostic-export.json'),'utf8');assert(!report.includes(f.key)&&!report.includes(f.config.fingerprint)&&!report.includes(f.config.model)&&!report.includes(f.config.user)&&!report.includes(f.config.host));assert(JSON.parse(report).events.some(x=>x.stage==='ssh'&&x.code==='ok'));await run('document.getElementById("usagePanel").open=true;document.getElementById("usageLogin").click()');smokeStage='usage';await wait(()=>run('document.getElementById("usageInput").textContent==="1,000"'),25000);assert.equal(await run('document.getElementById("usageOutput").textContent'),'300');await run('document.getElementById("speedTest").click()');await wait(()=>run('document.getElementById("apiLatency").textContent.includes("ms")'));await sleep(800);const img=await win.capturePage();fs.writeFileSync(path.join(data,'connected.png'),img.toPNG());
  // Signal the harness to run its isolated Codex check if requested.
  atomic(path.join(data,'smoke-ready.json'),JSON.stringify({config:codexFile,desktop:true,keyHelper:true}));
  if(f.pauseForCodex)await wait(()=>fs.existsSync(path.join(data,'codex-check-done')),40000);
- await run('document.getElementById("toggle").click()');await wait(()=>controller.state==='disconnected');
+ smokeStage='disconnect';await run('document.getElementById("toggle").click()');await wait(()=>controller.state==='disconnected');
  assert.deepEqual(fs.readFileSync(codexFile),initial);assert(!fs.existsSync(journal));await assertFree(f.config.localPort);await wait(()=>run('document.getElementById("usageInput").textContent==="—"'));
  atomic(path.join(data,'smoke-result.json'),JSON.stringify({ok:true,restored:true,portReleased:true,icon:true,helper:true}));
  app.quit();

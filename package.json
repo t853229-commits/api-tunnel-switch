@@ -1,6 +1,6 @@
 {
   "name": "api-tunnel-switch",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Local SSH API connection and reversible Codex provider switch",
   "main": "main.cjs",
   "private": true,
@@ -8,7 +8,11 @@
     "start": "electron .",
     "test": "node --test test/*.test.cjs",
     "dist": "electron-builder --win nsis --x64 --publish never",
-    "dist:mac": "electron-builder --mac dmg --publish never"
+    "dist:mac": "electron-builder --mac dmg --publish never",
+    "dist:portable": "electron-builder --win portable --x64 --publish never",
+    "dist:mac:zip": "electron-builder --mac zip --publish never",
+    "dist:win-all": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:mac-all": "electron-builder --mac dmg zip --publish never"
   },
   "dependencies": {
     "@iarna/toml": "2.2.5"
@@ -39,12 +43,15 @@
       "icon": "build/icon.png",
       "identity": "-",
       "hardenedRuntime": false,
-      "artifactName": "api-tunnel-switch-${version}-mac-${arch}.dmg"
+      "artifactName": "api-tunnel-switch-${version}-mac-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "api-tunnel-switch-${version}-${arch}-portable.${ext}"
     }
   }
 }

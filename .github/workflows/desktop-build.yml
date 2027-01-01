@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['feature/sublane-usage']
+    branches: ['feature/sublane-usage', 'feature/simple-onboarding']
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
+          - os: macos-15
             arch: arm64
             label: mac-arm64
           - os: macos-15-intel
@@ -45,10 +45,10 @@ jobs:
         run: npm test
       - name: Build Windows x64
         if: runner.os == 'Windows'
-        run: npm run dist
+        run: npm run dist:win-all
       - name: Build Mac DMG
         if: runner.os == 'macOS'
-        run: npm run dist:mac -- --${{ matrix.arch }}
+        run: npm run dist:mac-all -- --${{ matrix.arch }}
       - name: Verify Mac archive and architecture
         if: runner.os == 'macOS'
         shell: bash
@@ -57,6 +57,9 @@ jobs:
           dmg=$(find dist -name '*.dmg' -print)
           test -n "$dmg"
           hdiutil verify "$dmg"
+          zip=$(find dist -name "*.zip" -print)
+          test -n "$zip"
+          unzip -t "$zip" >/dev/null
           app=$(find dist -type d -name '*.app' -prune -print)
           test -n "$app"
           exe=$(find "$app/Contents/MacOS" -type f -print)
@@ -71,11 +74,15 @@ jobs:
           app=$(find dist -type d -name '*.app' -prune -print)
           exe=$(find "$app/Contents/MacOS" -type f -print)
           ATS_PACKAGED_EXE="$exe" node test/ui-smoke.cjs
+          ATS_PACKAGED_EXE="$exe" ATS_PROFILE_SMOKE=1 node test/ui-smoke.cjs
       - name: Windows packaged UI and loopback test
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $env:ATS_PACKAGED_EXE=(Get-ChildItem -LiteralPath 'dist/win-unpacked' -File -Filter '*.exe' | Where-Object Name -ne 'elevate.exe' | Select-Object -First 1).FullName
+          node test/ui-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ATS_PROFILE_SMOKE="1"
           node test/ui-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload installers for local manual testing
@@ -86,6 +93,8 @@ jobs:
           path: |
             dist/*.dmg
             dist/*-setup.exe
+            dist/*-portable.exe
+            dist/*.zip
             architecture.txt
           if-no-files-found: warn
           retention-days: 7
@@ -129,6 +138,8 @@ jobs:
           cd release
           test "$(find . -name '*.dmg' | wc -l)" -eq 2
           test "$(find . -name '*-setup.exe' | wc -l)" -eq 1
-          find . \( -name '*.dmg' -o -name '*-setup.exe' \) -type f -print0 | xargs -0 sha256sum > SHA256SUMS.txt
-          mapfile -d '' assets < <(find . \( -name '*.dmg' -o -name '*-setup.exe' \) -type f -print0)
+          test "$(find . -name '*-portable.exe' | wc -l)" -eq 1
+          test "$(find . -name '*.zip' | wc -l)" -eq 2
+          find . \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*-portable.exe' -o -name '*.zip' \) -type f -print0 | xargs -0 sha256sum > SHA256SUMS.txt
+          mapfile -d '' assets < <(find . \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*-portable.exe' -o -name '*.zip' \) -type f -print0)
           gh release create "$TAG" --repo "$REPO" --verify-tag --prerelease --title "$TAG Windows & macOS preview" --notes "Windows x64, macOS Apple Silicon (arm64) and Intel (x64) preview. No Developer ID notarization or Windows signing. Tests use synthetic loopback endpoints only. Actual authorized gateway and physical Mac acceptance remain pending. Includes optional latency measurements, read-only per-key SubLane member usage and reference cost (synthetic login/API tests); unknown values are not zero. Actual SubLane compatibility still requires authorized gateway acceptance. Diagnostic export and environment check retained. macOS 13 Ventura or newer required." "${assets[@]}" SHA256SUMS.txt

@@ -3,7 +3,7 @@ const {app,BrowserWindow,Tray,Menu,nativeImage,ipcMain,safeStorage,clipboard,dia
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {fork}=require('node:child_process');
 const {atomic,readJSON,validate,assertKey,deviceKey,verifyHost,assertFree,apiProbe,ConfigTxn}=require('./core.cjs');
-const {Controller}=require('./controller.cjs');const {official,checkEnvironment}=require('./environment.cjs');const {Diagnostics,classify,safeEvent,checkSshVersion}=require('./diagnostics.cjs');
+const {Controller}=require('./controller.cjs');const {UsageSession}=require('./usage-session.cjs');const {usageMessage}=require('./sublane-usage.cjs');const {official,checkEnvironment}=require('./environment.cjs');const {Diagnostics,classify,safeEvent,checkSshVersion}=require('./diagnostics.cjs');
 const arg=process.argv.indexOf('--auth-helper');
 const testArg=process.argv.indexOf('--isolated-test');const testMode=testArg!==-1&&(!app.isPackaged||process.env.ATS_ISOLATED_SMOKE==='1');const recoverSmoke=testMode&&process.argv.includes('--recover-smoke');const smokeMode=testMode&&(process.argv.includes('--smoke-test')||recoverSmoke);
 if(testArg!==-1){const d=process.argv[testArg+1];if(!testMode||!d||!path.isAbsolute(d)){app.exit(1);process.exit(1)}const real=fs.realpathSync(d),temp=fs.realpathSync(os.tmpdir());const rel=path.relative(temp,real);if(!/^ats-ui-[a-zA-Z0-9]+$/.test(rel)||!fs.existsSync(path.join(real,'smoke.json'))){app.exit(1);process.exit(1)}app.setPath('userData',real)}
@@ -25,7 +25,7 @@ if(arg!==-1){
   try{atomic(authDiag,JSON.stringify(safeEvent('auth_helper','ok')))}catch{};process.stdout.write(key+'\n',()=>app.exit(0));
  }catch(e){try{atomic(authDiag,JSON.stringify(safeEvent('auth_helper',classify(e))))}catch{};if(testMode)fs.writeFileSync(path.join(data,'helper-error.txt'),e.message);app.exit(1)}}).catch(e=>{diag.failure('app',e);app.exit(1)});
 }else if(!app.requestSingleInstanceLock()){app.quit()}else{
- let win,tray,controller,quitting=false;
+ let win,tray,controller,usage,quitting=false,latencyMs=null,handshakeMs=null,wasConnected=false;
  const defaults={host:'',sshPort:22,user:'',localPort:10769,remotePort:10769,basePath:'/v1',fingerprint:'',model:'',autoReconnect:true};
  function settings(){return {...defaults,...(readJSON(cfgFile)||{})}}
  function guardedSpawn(config,{key,known}){
@@ -41,7 +41,21 @@ if(arg!==-1){
  function authHelper(){const args=[...(app.isPackaged?[]:[app.getAppPath()]),...(testMode?['--isolated-test',data]:[]),'--auth-helper'];return {command:process.execPath,args}}
  function makeIcon(state){const status={connected:[40,200,151],connecting:[230,175,69],reconnecting:[230,175,69],error:[228,110,110],disconnected:[146,161,178]}[state]||[146,161,178];const b=Buffer.alloc(32*32*4);function px(x,y,rgb){if(x<0||y<0||x>=32||y>=32)return;const i=(y*32+x)*4;b[i]=rgb[2];b[i+1]=rgb[1];b[i+2]=rgb[0];b[i+3]=255}for(let y=2;y<30;y++)for(let x=2;x<30;x++){const dx=Math.max(0,7-x,x-24),dy=Math.max(0,7-y,y-24);if(dx*dx+dy*dy<=25)px(x,y,[39,52,74])}for(let x=8;x<=24;x++){px(x,15,[255,255,255]);px(x,16,[255,255,255])}for(let a=0;a<5;a++){for(let z=0;z<2;z++){px(8+a,15-a+z,[255,255,255]);px(8+a,16+a+z,[255,255,255]);px(24-a,15-a+z,[255,255,255]);px(24-a,16+a+z,[255,255,255])}}for(let y=18;y<32;y++)for(let x=18;x<32;x++){const d=(x-25)**2+(y-25)**2;if(d<=36)px(x,y,d>25?[255,255,255]:status)}return nativeImage.createFromBitmap(b,{width:32,height:32,scaleFactor:1})}
  const labels={connected:'已连接',connecting:'连接中',reconnecting:'自动重连中',error:'需要检查',disconnected:'未连接'};
- function update(s){diag.record('state',s.state,s);if(s.state==='error'||s.state==='reconnecting')diag.failure('state',s.reason);if(s.state==='connected'){atomic(marker,JSON.stringify({pid:process.pid}));}else unmark();if(win&&!win.isDestroyed())win.webContents.send('state',s);if(tray){tray.setImage(makeIcon(s.state));tray.setToolTip('通道开关 · '+labels[s.state]);tray.setContextMenu(Menu.buildFromTemplate([{label:labels[s.state],enabled:false},{label:'打开面板',click:show},{type:'separator'},{label:'连接',enabled:!s.desired,click:()=>{void connect().catch(e=>controller.update('error',e.message))}},{label:'断开并恢复 Codex',enabled:s.desired||s.state==='error',click:()=>{void controller.disconnect()}},{type:'separator'},{label:'导出诊断报告',click:()=>{show();void exportDiagnostics().catch(e=>diag.failure('export',e))}},{label:'退出',click:()=>app.quit()}]))}}
+ function usageStatus(){return {...(usage?.status()||{state:'disconnected',message:'请先连接通道',period:1,snapshot:null,logged:false}),latencyMs,handshakeMs}}
+ function sendUsage(){if(win&&!win.isDestroyed())win.webContents.send('usage-state',usageStatus());if(controller)updateTray(controller.status())}
+ function numberLabel(n){return Number.isSafeInteger(n)?n.toLocaleString('zh-CN'):'未知'}
+ function costLabel(s){return !s||s.estimateUsd===null?'未知':(s.costStatus==='partial'?'部分 ':'')+'$'+s.estimateUsd.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6})}
+ async function speedTest(){if(controller.state!=='connected')throw Error('请先连接通道');await measuredProbe(controller.config,getKey());return usageStatus()}
+ async function measuredProbe(c,k){const start=performance.now();try{const v=await trace('api',()=>apiProbe(c,k));latencyMs=Math.round(performance.now()-start);sendUsage();return v}catch(e){latencyMs=null;sendUsage();throw e}}
+ function usageAction(){void (usage.logged?usage.refresh():usage.open()).catch(e=>usage.update('error',usageMessage(e)))}
+ function updateTray(s){if(!tray)return;const u=usageStatus(),a=u.snapshot;tray.setImage(makeIcon(s.state));tray.setToolTip('通道开关 · '+labels[s.state]+(u.latencyMs===null?'':' · API '+u.latencyMs+' ms'));const period=u.period===1?'今日':('近 '+u.period+' 天');const summary=a?(u.state==='ready'?'':'上次 ')+period+' · 输入 '+numberLabel(a.inputTokens)+' / 输出 '+numberLabel(a.outputTokens)+' Token':'本人用量 · '+(u.logged?'等待刷新':'未登录');tray.setContextMenu(Menu.buildFromTemplate([{label:labels[s.state],enabled:false},{label:'打开面板',click:show},{type:'separator'},{label:'连接',enabled:!s.desired,click:()=>{void connect().catch(e=>controller.update('error',e.message))}},{label:'断开并恢复 Codex',enabled:s.desired||s.state==='error',click:()=>{void controller.disconnect()}},{type:'separator'},{label:'API 延迟：'+(u.latencyMs===null?'未知':u.latencyMs+' ms'),enabled:false},{label:'测量 API 延迟',enabled:s.state==='connected',click:()=>{void speedTest().catch(e=>diag.failure('api',e))}},{label:summary,enabled:false},{label:'参考费用：'+costLabel(a),enabled:false},{label:u.logged?'刷新本人用量':'登录本人用量',enabled:s.state==='connected',click:usageAction},{label:'查看用量详情',click:()=>{show();win?.webContents.send('show-usage')}},{label:'退出用量登录',enabled:u.logged,click:()=>usage.reset(false)},{type:'separator'},{label:'导出诊断报告',click:()=>{show();void exportDiagnostics().catch(e=>diag.failure('export',e))}},{label:'退出',click:()=>app.quit()}]))}
+ function update(s){
+  diag.record('state',s.state,s);if(s.state==='error'||s.state==='reconnecting')diag.failure('state',s.reason);
+  if(s.state==='connected'){atomic(marker,JSON.stringify({pid:process.pid}));if(!wasConnected){wasConnected=true;usage?.connectedState()}}
+  else{unmark();if(wasConnected){wasConnected=false;latencyMs=null;handshakeMs=null;usage?.reset(true)}}
+  if(win&&!win.isDestroyed())win.webContents.send('state',s);updateTray(s);
+ }
+
  function show(){if(win&&!win.isDestroyed()){win.show();win.focus()}}
  async function trace(stage,fn){diag.record(stage,'start');try{const v=await fn();diag.record(stage,'ok');return v}catch(e){diag.failure(stage,e);throw e}}
  async function connect(){const c=await trace('settings',()=>validate(settings()));const k=await trace('credential',()=>getKey());return controller.connect(c,k)}
@@ -52,13 +66,13 @@ if(arg!==-1){
   fs.mkdirSync(data,{recursive:true,mode:0o700});diag.record('app','start');unmark();
   const originalTxn=new ConfigTxn(codexFile,journal,enc,dec);
   const txn={activate:(...args)=>{diag.record('codex','start');try{const r=originalTxn.activate(...args);diag.record('codex','ok');return r}catch(e){diag.failure('codex',e);throw e}},restore:()=>{try{const r=originalTxn.restore();diag.record('restore',r==='none'?'not_needed':r==='already-restored'?'already_restored':r);return r}catch(e){diag.failure('restore',e);throw e}}};
-  controller=new Controller({txn,helper:authHelper(),prepare:async c=>{await trace('port',()=>assertFree(c.localPort));const k=await trace('device_key',()=>deviceKey(keys));const known=await trace('host_key',()=>verifyHost(c,keys));return {key:k.key,known}},spawnGuard:(...args)=>{diag.record('ssh','start');try{const g=guardedSpawn(...args);g.ready=g.ready.then(()=>{diag.record('ssh','ok')},e=>{diag.failure('ssh',e);throw e});return g}catch(e){diag.failure('ssh',e);throw e}},probe:(c,k)=>trace('api',()=>apiProbe(c,k))});
+  controller=new Controller({txn,helper:authHelper(),prepare:async c=>{await trace('port',()=>assertFree(c.localPort));const k=await trace('device_key',()=>deviceKey(keys));const known=await trace('host_key',()=>verifyHost(c,keys));return {key:k.key,known}},spawnGuard:(...args)=>{diag.record('ssh','start');const started=performance.now();try{const g=guardedSpawn(...args);g.ready=g.ready.then(()=>{handshakeMs=Math.round(performance.now()-started);diag.record('ssh','ok');sendUsage()},e=>{diag.failure('ssh',e);throw e});return g}catch(e){diag.failure('ssh',e);throw e}},probe:measuredProbe});
   if(!smokeMode){tray=new Tray(makeIcon('disconnected'));tray.on('click',show);tray.on('double-click',show);}
   win=new BrowserWindow({width:570,height:660,minWidth:480,minHeight:540,show:false,title:'通道开关',backgroundColor:'#f5f7fa',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
   win.on('close',e=>{if(!quitting){e.preventDefault();win.hide()}});
-  controller.on('state',update);
-  handle('read',()=>({config:settings(),hasKey:fs.existsSync(secretFile),publicKey:fs.existsSync(path.join(keys,'id_ed25519.pub'))?fs.readFileSync(path.join(keys,'id_ed25519.pub'),'utf8').trim():'',status:controller.status(),isolated:testArg!==-1}));
+  usage=new UsageSession({connected:()=>controller.state==='connected',port:()=>controller.config.localPort,key:getKey,parent:()=>win,hidden:smokeMode});usage.on('state',sendUsage);controller.on('state',update);
+  handle('read',()=>({config:settings(),hasKey:fs.existsSync(secretFile),publicKey:fs.existsSync(path.join(keys,'id_ed25519.pub'))?fs.readFileSync(path.join(keys,'id_ed25519.pub'),'utf8').trim():'',status:controller.status(),usage:usageStatus(),isolated:testArg!==-1}));
   handle('save',(dataIn,apiKey)=>{if(controller.desired||controller.pending)throw Error('请先断开再修改设置');const c=validate(dataIn);if(apiKey){assertKey(apiKey);atomic(secretFile,enc(apiKey))}atomic(cfgFile,JSON.stringify(c));return {hasKey:fs.existsSync(secretFile)}});
   handle('key',async()=>{const k=await deviceKey(keys);return k.publicKey});
   handle('copy',()=>{const p=path.join(keys,'id_ed25519.pub');if(!fs.existsSync(p))throw Error('请先生成公钥');clipboard.writeText(fs.readFileSync(p,'utf8').trim());return true});
@@ -66,6 +80,7 @@ if(arg!==-1){
   handle('disconnect',async()=>{await controller.disconnect();return controller.status()});
   handle('environment',()=>checkEnvironment());
   handle('install-guide',async kind=>{if(kind==='codex')await shell.openExternal(official.codex);else if(kind==='ssh')await shell.openExternal(process.platform==='win32'?official.sshWindows:official.sshMac);else throw Error('invalid component');return true});
+  handle('usage-login',async()=>{try{await usage.open()}catch(e){usage.update('error',usageMessage(e))}return usageStatus()});handle('usage-refresh',async()=>{try{await usage.refresh()}catch(e){usage.update('error',usageMessage(e))}return usageStatus()});handle('usage-period',async d=>{await usage.setPeriod(d);return usageStatus()});handle('usage-logout',()=>{usage.reset(false);return usageStatus()});handle('speed-test',speedTest);
   handle('export',exportDiagnostics);
   handle('quit',()=>{app.quit();return true});
   controller.recover();update(controller.status());
@@ -77,7 +92,7 @@ if(arg!==-1){
 
 async function smokeTest(win,controller,makeIcon,authHelper){
  const assert=require('node:assert/strict');const {spawn}=require('node:child_process');const {assertFree}=require('./core.cjs');
- const f=JSON.parse(fs.readFileSync(path.join(data,'smoke.json'),'utf8'));if(f.config.host!=='127.0.0.1'||f.key!=='mock-api-key-123')throw Error('only synthetic localhost fixtures allowed');
+ const f=JSON.parse(fs.readFileSync(path.join(data,'smoke.json'),'utf8'));if(f.config.host!=='127.0.0.1'||f.key!=='sl_'+'A'.repeat(43))throw Error('only synthetic localhost fixtures allowed');
  const initial=Buffer.from('# isolated fixture\nmodel="original"\nmodel_provider="openai"\n');
  atomic(codexFile,initial);
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -90,12 +105,12 @@ async function smokeTest(win,controller,makeIcon,authHelper){
  assert(!makeIcon('connected').isEmpty());assert(fs.existsSync(journal));assert(!fs.readFileSync(codexFile,'utf8').includes(f.key));
  const h=authHelper();const auth=await new Promise((resolve,reject)=>{const c=spawn(h.command,h.args,{windowsHide:true,stdio:['ignore','pipe','ignore']});let s='';const t=setTimeout(()=>{c.kill();reject(Error('auth helper timeout'))},18000);c.stdout.on('data',b=>s+=b.toString());c.once('error',reject);c.on('close',code=>{clearTimeout(t);code===0?resolve(s.trim()):reject(Error('auth helper failed '+code))})});assert.equal(auth,f.key);
  await wait(()=>run('document.getElementById("status").textContent==="已连接"'));
- await run('document.getElementById("diagnostic").click()');await wait(()=>fs.existsSync(path.join(data,'diagnostic-export.json')));const report=fs.readFileSync(path.join(data,'diagnostic-export.json'),'utf8');assert(!report.includes(f.key)&&!report.includes(f.config.fingerprint)&&!report.includes(f.config.model)&&!report.includes(f.config.user)&&!report.includes(f.config.host));assert(JSON.parse(report).events.some(x=>x.stage==='ssh'&&x.code==='ok'));await sleep(800);const img=await win.capturePage();fs.writeFileSync(path.join(data,'connected.png'),img.toPNG());
+ await run('document.getElementById("diagnostic").click()');await wait(()=>fs.existsSync(path.join(data,'diagnostic-export.json')));const report=fs.readFileSync(path.join(data,'diagnostic-export.json'),'utf8');assert(!report.includes(f.key)&&!report.includes(f.config.fingerprint)&&!report.includes(f.config.model)&&!report.includes(f.config.user)&&!report.includes(f.config.host));assert(JSON.parse(report).events.some(x=>x.stage==='ssh'&&x.code==='ok'));await run('document.getElementById("usagePanel").open=true;document.getElementById("usageLogin").click()');await wait(()=>run('document.getElementById("usageInput").textContent==="1,000"'),25000);assert.equal(await run('document.getElementById("usageOutput").textContent'),'300');await run('document.getElementById("speedTest").click()');await wait(()=>run('document.getElementById("apiLatency").textContent.includes("ms")'));await sleep(800);const img=await win.capturePage();fs.writeFileSync(path.join(data,'connected.png'),img.toPNG());
  // Signal the harness to run its isolated Codex check if requested.
  atomic(path.join(data,'smoke-ready.json'),JSON.stringify({config:codexFile,desktop:true,keyHelper:true}));
  if(f.pauseForCodex)await wait(()=>fs.existsSync(path.join(data,'codex-check-done')),40000);
  await run('document.getElementById("toggle").click()');await wait(()=>controller.state==='disconnected');
- assert.deepEqual(fs.readFileSync(codexFile),initial);assert(!fs.existsSync(journal));await assertFree(f.config.localPort);
+ assert.deepEqual(fs.readFileSync(codexFile),initial);assert(!fs.existsSync(journal));await assertFree(f.config.localPort);await wait(()=>run('document.getElementById("usageInput").textContent==="—"'));
  atomic(path.join(data,'smoke-result.json'),JSON.stringify({ok:true,restored:true,portReleased:true,icon:true,helper:true}));
  app.quit();
 }

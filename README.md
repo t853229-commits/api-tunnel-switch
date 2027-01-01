@@ -46,3 +46,10 @@ Node.js 22+、Git、系统 OpenSSH 客户端。运行 npm ci、npm test、npm st
 
 ## v0.1.2 packaging fix
 Explicitly disable electron-builder auto-publishing during build jobs. Only the dedicated verified-release job can publish, using the repository-scoped Actions token. The initial v0.1.1 tag is preserved; its three platform test steps passed but packaging failed because implicit publishing expected a personal token.
+
+## v0.1.3 速度与 SubLane 本人用量（开发预览）
+- 连接后可测 SSH 建连时间和 API /models 往返时间；不调用模型生成，不消耗生成 Token。
+- 可选 SubLane 普通成员登录，仅通过本地隧道读取本人的 API Key 元数据和对应 Key 的用量（今日、7 天、30 天）。管理员会话拒绝；服务端无法证明 Key 隔离时不显示整账号统计。
+- 托盘和主界面显示输入、输出、缓存 Token、参考费用、更新时间。价格来自公开 /api/pricing；未知定价/未报告 Token/覆盖不足明确标记，不能替代账单。
+- 登录使用独立内存浏览器会话，不保存密码、不导出 Cookie、API Key 或请求正文。断开后清除会话及统计。真实 SubLane 部署版本仍需授权联调。
+- 修复 Mac 两种架构的 DMG 资产命名，避免发布时重名。

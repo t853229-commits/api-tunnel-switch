@@ -1,0 +1,115 @@
+name: Recover v0.1.3 verified packages
+on:
+  push:
+    branches: ['release/v0.1.3-recovery']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  publish_verified:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Confirm original Windows and Intel jobs succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/53166545144/jobs?per_page=20" > jobs.json
+          jq -e '.jobs | any(.[]; .id==164638774828 and .conclusion=="success") and any(.[]; .id==164638774530 and .conclusion=="success")' jobs.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53166545144
+          name: api-tunnel-switch-windows-x64
+          path: recovered/windows
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53166545144
+          name: api-tunnel-switch-mac-x64
+          path: recovered/intel
+      - name: Publish tested Windows and Intel installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir upload
+          mapfile -t win < <(find recovered/windows -type f -name '*-setup.exe')
+          mapfile -t intel < <(find recovered/intel -type f -name '*.dmg')
+          mapfile -t arch < <(find recovered/intel -name architecture.txt)
+          test "${#win[@]}" -eq 1
+          test "${#intel[@]}" -eq 1
+          test "${#arch[@]}" -eq 1
+          grep -w x86_64 "${arch[0]}"
+          cp "${win[0]}" upload/api-tunnel-switch-0.1.3-x64-setup.exe
+          cp "${intel[0]}" upload/api-tunnel-switch-0.1.3-mac-x64.dmg
+          cd upload
+          sha256sum *.exe *.dmg > SHA256SUMS.txt
+          gh release create v0.1.3 --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "v0.1.3 Windows and Intel Mac preview" --notes "Windows x64 and Intel Mac x64 tests passed in run 53166545144. Apple Silicon was cancelled while waiting for a standard runner; a separate arm64 verification is pending. Unsigned Windows and ad-hoc Mac signatures; no actual gateway or physical Mac acceptance yet. Verify SHA256SUMS.txt. Includes per-key SubLane member usage, reference cost and latency; real server not tested. macOS 13 Ventura or later; no extra Node.js required." *.exe *.dmg SHA256SUMS.txt
+  arm_retry:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 67ce43e870dd91268ff437333f1c52f37e6f399a
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.14.0'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node node_modules/electron/install.js
+      - run: npm test
+      - run: npm run dist:mac -- --arm64
+      - name: Verify installed ARM package and real loopback smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg=$(find dist -name '*.dmg' -print)
+          test -n "$dmg"
+          hdiutil verify "$dmg"
+          app=$(find dist -type d -name '*.app' -prune -print)
+          exe=$(find "$app/Contents/MacOS" -type f -print)
+          lipo -archs "$exe" | tee architecture.txt
+          grep -w arm64 architecture.txt
+          ATS_PACKAGED_EXE="$exe" node test/ui-smoke.cjs
+          mkdir verified
+          cp "$dmg" verified/api-tunnel-switch-0.1.3-mac-arm64.dmg
+          cp architecture.txt verified/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: api-tunnel-switch-v013-mac-arm64
+          path: verified/*
+          if-no-files-found: error
+          retention-days: 7
+  publish_arm:
+    needs: [publish_verified, arm_retry]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: api-tunnel-switch-v013-mac-arm64
+          path: recovered
+      - name: Append verified Apple Silicon installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd recovered
+          grep -w arm64 architecture.txt
+          sha256sum api-tunnel-switch-0.1.3-mac-arm64.dmg > SHA256SUMS-mac-arm64.txt
+          gh release upload v0.1.3 --repo "$GITHUB_REPOSITORY" api-tunnel-switch-0.1.3-mac-arm64.dmg SHA256SUMS-mac-arm64.txt
+          gh release edit v0.1.3 --repo "$GITHUB_REPOSITORY" --title "v0.1.3 Windows and macOS preview" --notes "Windows x64 and Intel Mac x64 succeeded in run 53166545144. Apple Silicon succeeded in the recovery workflow on macos-15; verify SHA256SUMS.txt and SHA256SUMS-mac-arm64.txt. All tests use synthetic loopback endpoints; actual gateway and physical Mac acceptance remain pending. Windows unsigned; Mac ad-hoc signed, not notarized. Includes per-key SubLane member usage, estimated cost and latency. macOS 13 Ventura or later; no extra Node.js required."

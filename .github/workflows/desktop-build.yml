@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['feature/sublane-usage', 'feature/simple-onboarding']
+    branches: ['feature/sublane-usage', 'feature/simple-onboarding', 'feature/usability-v015']
 
 permissions:
   contents: read
@@ -83,6 +83,15 @@ jobs:
           node test/ui-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:ATS_PROFILE_SMOKE="1"
+          node test/ui-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Windows final portable wrapper UI and online key rotation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:ATS_PACKAGED_EXE=(Get-ChildItem -LiteralPath dist -File -Filter '*-portable.exe' | Select-Object -First 1).FullName
+          if (!$env:ATS_PACKAGED_EXE) { throw 'portable artifact missing' }
+          $env:ATS_PROFILE_SMOKE='1'
           node test/ui-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload installers for local manual testing

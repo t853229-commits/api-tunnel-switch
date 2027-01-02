@@ -7,7 +7,7 @@ test('independent device packages, encrypted secrets and no plaintext configurat
  const a=await issue(cfg,'Mac test','synthetic-token-123'),b=await issue(cfg,'AMD test','synthetic-token-456');
  assert.notEqual(a.id,b.id);assert.notEqual(a.passphrase,b.passphrase);assert(!a.encrypted.includes('synthetic-token'));assert(!a.encrypted.includes('example.test'));
  const pa=openBundle(a.encrypted,a.passphrase),pb=openBundle(b.encrypted,b.passphrase);
- assert.notEqual(pa.publicKey,pb.publicKey);assert.equal(pa.apiKey,'synthetic-token-123');assert.equal(pa.config.model,'@auto');
+ assert.notEqual(pa.publicKey,pb.publicKey);assert.equal(pa.apiKey,'synthetic-token-123');assert(!Object.hasOwn(pa.config,'model'));
  assert(!a.register.includes(pa.privateKey));assert(!a.register.includes(pa.apiKey));assert(a.register.includes('allowtcpforwarding local'));assert(a.register.includes('permitopen="127.0.0.1:10769"'));assert(a.register.includes('command="/bin/false"'));assert(a.revoke.includes(a.id));
  assert.throws(()=>openBundle(a.encrypted,b.passphrase));
  const envelope=JSON.parse(a.encrypted);envelope.tag=Buffer.alloc(16).toString('base64');assert.throws(()=>openBundle(JSON.stringify(envelope),a.passphrase));

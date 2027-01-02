@@ -1,6 +1,6 @@
 {
   "name": "api-tunnel-switch",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Local SSH API connection and reversible Codex provider switch",
   "main": "main.cjs",
   "private": true,

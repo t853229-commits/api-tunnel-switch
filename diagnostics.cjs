@@ -2,7 +2,7 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {atomic,readJSON,sshExe}=require('./core.cjs');
 const {spawnSync}=require('node:child_process');
-const STAGES=new Set(['app','port','device_key','host_key','ssh','api','codex','restore','credential','settings','state','export','auth_helper']);
+const STAGES=new Set(['app','port','device_key','host_key','ssh','api','codex','restore','credential','settings','state','export','auth_helper','usage']);
 const CODES=new Set(['start','ok','not_needed','restored','merged','already_restored','failed','connected','connecting','reconnecting','disconnected','error','port_in_use','host_mismatch','ssh_auth','ssh_unavailable','ssh_network','ssh_timeout','api_unauthorized','api_http','api_timeout','api_unreachable','model_missing','api_format','config_conflict','config_format','credential_error','permission','missing_file','invalid_settings','unknown']);
 const STATES=new Set(['connected','connecting','reconnecting','disconnected','error']);
 function classify(err){

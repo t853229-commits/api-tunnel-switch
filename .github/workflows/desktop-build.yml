@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['feature/sublane-usage', 'feature/simple-onboarding', 'feature/usability-v015']
+    branches: ['feature/sublane-usage', 'feature/simple-onboarding', 'feature/usability-v015', 'feature/tunnelark-brand']
 
 permissions:
   contents: read
@@ -49,6 +49,12 @@ jobs:
       - name: Build Mac DMG
         if: runner.os == 'macOS'
         run: npm run dist:mac-all -- --${{ matrix.arch }}
+      - name: Build separate administrator tool (Windows)
+        if: runner.os == 'Windows'
+        run: npm run dist:admin:win
+      - name: Build separate administrator tool (Mac)
+        if: runner.os == 'macOS'
+        run: npm run dist:admin:mac -- --${{ matrix.arch }}
       - name: Verify Mac archive and architecture
         if: runner.os == 'macOS'
         shell: bash
@@ -94,6 +100,27 @@ jobs:
           $env:ATS_PROFILE_SMOKE='1'
           node test/ui-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify separate administrator program (Windows portable)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:ATS_ADMIN_EXE=(Get-ChildItem -LiteralPath dist-admin -File -Filter '*-portable.exe' | Select-Object -First 1).FullName
+          if (!$env:ATS_ADMIN_EXE) { throw 'administrator portable artifact missing' }
+          node test/admin-ui-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify separate administrator program (Mac)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg=$(find dist-admin -name '*.dmg' -print)
+          hdiutil verify "$dmg"
+          zip=$(find dist-admin -name '*.zip' -print)
+          unzip -t "$zip" >/dev/null
+          app=$(find dist-admin -type d -name '*.app' -prune -print)
+          exe=$(find "$app/Contents/MacOS" -type f -print)
+          lipo -archs "$exe"
+          ATS_ADMIN_EXE="$exe" node test/admin-ui-smoke.cjs
       - name: Upload installers for local manual testing
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -105,6 +132,10 @@ jobs:
             dist/*-portable.exe
             dist/*.zip
             architecture.txt
+            dist-admin/*.dmg
+            dist-admin/*-setup.exe
+            dist-admin/*-portable.exe
+            dist-admin/*.zip
           if-no-files-found: warn
           retention-days: 7
 
@@ -145,10 +176,10 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          test "$(find . -name '*.dmg' | wc -l)" -eq 2
-          test "$(find . -name '*-setup.exe' | wc -l)" -eq 1
-          test "$(find . -name '*-portable.exe' | wc -l)" -eq 1
-          test "$(find . -name '*.zip' | wc -l)" -eq 2
+          test "$(find . -name '*.dmg' | wc -l)" -eq 4
+          test "$(find . -name '*-setup.exe' | wc -l)" -eq 2
+          test "$(find . -name '*-portable.exe' | wc -l)" -eq 2
+          test "$(find . -name '*.zip' | wc -l)" -eq 4
           find . \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*-portable.exe' -o -name '*.zip' \) -type f -print0 | xargs -0 sha256sum > SHA256SUMS.txt
           mapfile -d '' assets < <(find . \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*-portable.exe' -o -name '*.zip' \) -type f -print0)
           gh release create "$TAG" --repo "$REPO" --verify-tag --prerelease --title "$TAG Windows & macOS preview" --notes "Windows x64, macOS Apple Silicon (arm64) and Intel (x64) preview. No Developer ID notarization or Windows signing. Tests use synthetic loopback endpoints only. Actual authorized gateway and physical Mac acceptance remain pending. Includes optional latency measurements, read-only per-key SubLane member usage and reference cost (synthetic login/API tests); unknown values are not zero. Actual SubLane compatibility still requires authorized gateway acceptance. Diagnostic export and environment check retained. macOS 13 Ventura or newer required." "${assets[@]}" SHA256SUMS.txt

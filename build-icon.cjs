@@ -7,4 +7,4 @@ function chunk(t,d){let b=Buffer.concat([Buffer.from(t),d]),l=Buffer.alloc(4),c=
 const ih=Buffer.alloc(13);ih.writeUInt32BE(n);ih.writeUInt32BE(n,4);ih[8]=8;ih[9]=6;
 return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ih),chunk('IDAT',zlib.deflateSync(rgba)),chunk('IEND',Buffer.alloc(0))])}
 fs.mkdirSync('build',{recursive:true});fs.writeFileSync('build/icon.png',png(512));const p=png(256),h=Buffer.alloc(22);h.writeUInt16LE(1,2);h.writeUInt16LE(1,4);h[8]=0;h.writeUInt16LE(1,10);h.writeUInt16LE(32,12);h.writeUInt32LE(p.length,14);h.writeUInt32LE(22,18);fs.writeFileSync('build/icon.ico',Buffer.concat([h,p]));
-const pkg=JSON.parse(fs.readFileSync('package.json'));pkg.build.win.icon='build/icon.ico';pkg.build.mac.icon='build/icon.png';pkg.build.win.artifactName='api-tunnel-switch-\${version}-\${arch}-setup.\${ext}';fs.writeFileSync('package.json',JSON.stringify(pkg,null,2)+'\n');
+const pkg=JSON.parse(fs.readFileSync('package.json'));pkg.build.win.icon='build/icon.ico';pkg.build.mac.icon='build/icon.png';fs.writeFileSync('package.json',JSON.stringify(pkg,null,2)+'\n');

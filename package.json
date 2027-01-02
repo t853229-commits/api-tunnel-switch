@@ -1,7 +1,7 @@
 {
   "name": "api-tunnel-switch",
-  "version": "0.1.5",
-  "description": "Local SSH API connection and reversible Codex provider switch",
+  "version": "0.1.6",
+  "description": "TunnelArk - local SSH API tunnel and reversible Codex provider switch",
   "main": "main.cjs",
   "private": true,
   "scripts": {
@@ -12,7 +12,10 @@
     "dist:portable": "electron-builder --win portable --x64 --publish never",
     "dist:mac:zip": "electron-builder --mac zip --publish never",
     "dist:win-all": "electron-builder --win nsis portable --x64 --publish never",
-    "dist:mac-all": "electron-builder --mac dmg zip --publish never"
+    "dist:mac-all": "electron-builder --mac dmg zip --publish never",
+    "start:admin": "electron admin-main.cjs",
+    "dist:admin:win": "electron-builder --config electron-builder-admin.cjs --win nsis portable --x64 --publish never",
+    "dist:admin:mac": "electron-builder --config electron-builder-admin.cjs --mac dmg zip --publish never"
   },
   "dependencies": {
     "@iarna/toml": "2.2.5"
@@ -24,18 +27,23 @@
   },
   "build": {
     "appId": "local.api-tunnel-switch",
-    "productName": "通道开关",
+    "productName": "隧舟 TunnelArk",
     "files": [
       "*.cjs",
       "*.html",
       "*.css",
       "*.js",
-      "package.json"
+      "package.json",
+      "!admin-*.cjs",
+      "!admin-*.js",
+      "!admin.html",
+      "!admin.css",
+      "!electron-builder-admin.cjs"
     ],
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico",
-      "artifactName": "api-tunnel-switch-${version}-${arch}-setup.${ext}"
+      "artifactName": "TunnelArk-Client-${version}-${arch}-setup.${ext}"
     },
     "mac": {
       "target": "dmg",
@@ -43,7 +51,7 @@
       "icon": "build/icon.png",
       "identity": "-",
       "hardenedRuntime": false,
-      "artifactName": "api-tunnel-switch-${version}-mac-${arch}.${ext}"
+      "artifactName": "TunnelArk-Client-${version}-mac-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -51,7 +59,7 @@
       "allowToChangeInstallationDirectory": true
     },
     "portable": {
-      "artifactName": "api-tunnel-switch-${version}-${arch}-portable.${ext}"
+      "artifactName": "TunnelArk-Client-${version}-${arch}-portable.${ext}"
     }
   }
 }

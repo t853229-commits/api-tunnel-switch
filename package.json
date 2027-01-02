@@ -1,7 +1,7 @@
 {
   "name": "api-tunnel-switch",
-  "version": "0.1.6",
-  "description": "TunnelArk - local SSH API tunnel and reversible Codex provider switch",
+  "version": "0.1.7",
+  "description": "TunnelSail - local SSH API tunnel and reversible Codex provider switch",
   "main": "main.cjs",
   "private": true,
   "scripts": {
@@ -27,7 +27,7 @@
   },
   "build": {
     "appId": "local.api-tunnel-switch",
-    "productName": "隧舟 TunnelArk",
+    "productName": "隧帆 TunnelSail",
     "files": [
       "*.cjs",
       "*.html",
@@ -43,7 +43,7 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico",
-      "artifactName": "TunnelArk-Client-${version}-${arch}-setup.${ext}"
+      "artifactName": "TunnelSail-Client-${version}-${arch}-setup.${ext}"
     },
     "mac": {
       "target": "dmg",
@@ -51,7 +51,7 @@
       "icon": "build/icon.png",
       "identity": "-",
       "hardenedRuntime": false,
-      "artifactName": "TunnelArk-Client-${version}-mac-${arch}.${ext}"
+      "artifactName": "TunnelSail-Client-${version}-mac-${arch}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -59,7 +59,7 @@
       "allowToChangeInstallationDirectory": true
     },
     "portable": {
-      "artifactName": "TunnelArk-Client-${version}-${arch}-portable.${ext}"
+      "artifactName": "TunnelSail-Client-${version}-${arch}-portable.${ext}"
     }
   }
 }

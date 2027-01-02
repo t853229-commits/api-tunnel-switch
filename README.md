@@ -1,4 +1,4 @@
-# 隧舟 · TunnelArk
+# 隧帆 · TunnelSail
 
 Windows / macOS 独立托盘工具，使用本人获授权的模型 API，不依赖 CC Switch，不共享任何 ChatGPT 登录凭据或订阅额度。
 
@@ -67,7 +67,10 @@ Explicitly disable electron-builder auto-publishing during build jobs. Only the 
 - 在线更换 API Key：先使用当前 SSH 隧道验证新 Key，验证失败保留旧 Key；验证成功原子保存并更新健康检查和后续凭据助手，不重新建立 SSH。新 Codex 会话使用新 Key。本人用量清空旧 Key 缓存并刷新当前 Key，仍保持按个人、按 Key 隔离。
 - 所有界面操作有固定可见的进度、成功、错误或取消反馈。区分登录窗口开启、已登录、已登录但统计失败；允许管理员本人访问官方个人接口，禁止使用管理员总量代替个人用量。
 
+## v0.1.7 品牌更新
+- 名称更新为隧帆 · TunnelSail，保留内部应用标识、旧连接包、配置与密钥目录。
+
 ## v0.1.6 独立管理端与使用端
-- 两个程序，共用同一 Git 项目与安全核心。TunnelArk Client 导入连接包、连接/断开、在线更换 Key、测速和本人用量，不含管理端菜单或管理 IPC；TunnelArk Admin 只配置模板、发放、复制登记/撤销脚本，不启动 SSH 隧道或操作 Codex。
+- 两个程序，共用同一 Git 项目与安全核心。TunnelSail Client 导入连接包、连接/断开、在线更换 Key、测速和本人用量，不含管理端菜单或管理 IPC；TunnelSail Admin 只配置模板、发放、复制登记/撤销脚本，不启动 SSH 隧道或操作 Codex。
 - 使用端沿用 api-tunnel-switch 应用数据目录和原 appId；更换名称不会更换用户的 Key、SSH 密钥或恢复日志。管理员端独立数据目录，仅从旧目录读取并复制管理员模板及公开登记/撤销记录，不读取客户端凭据。旧版须先安全退出。
 - Windows 各提供独立 portable EXE；macOS 分别提供 DMG 和 APP ZIP；预览包仍需真实授权服务器和物理 Mac 验收。

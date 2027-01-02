@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['feature/sublane-usage', 'feature/simple-onboarding', 'feature/usability-v015', 'feature/tunnelark-brand']
+    branches: ['feature/sublane-usage', 'feature/simple-onboarding', 'feature/usability-v015', 'feature/tunnelark-brand', 'feature/tunnelsail-brand']
 
 permissions:
   contents: read

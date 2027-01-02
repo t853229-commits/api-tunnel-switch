@@ -28,7 +28,7 @@ function handle(name,fn){ipcMain.handle(name,async(event,...args)=>{if(!win||eve
 if(!app.requestSingleInstanceLock())app.quit();else app.whenReady().then(async()=>{
  fs.mkdirSync(data,{recursive:true,mode:0o700});try{migrate()}catch{migrationWarning='旧管理模板无法自动迁移，请重新填写服务器参数，旧文件未修改。'}
  Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'文件',submenu:[{label:'退出',click:()=>app.quit()}]},{label:'编辑',submenu:[{label:'复制',role:'copy'},{label:'粘贴',role:'paste'},{label:'全选',role:'selectAll'}]}]));
- win=new BrowserWindow({width:650,height:820,minWidth:490,minHeight:570,show:false,title:'隧舟 · TunnelArk 管理端',backgroundColor:'#f4f6fa',webPreferences:{preload:path.join(__dirname,'admin-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+ win=new BrowserWindow({width:650,height:820,minWidth:490,minHeight:570,show:false,title:'隧帆 · TunnelSail 管理端',backgroundColor:'#f4f6fa',webPreferences:{preload:path.join(__dirname,'admin-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
  handle('admin-read',()=>({config:{...defaults,...(readJSON(templateFile)||{})},saved:fs.existsSync(templateFile),warning:migrationWarning,rows:safeLedger(readJSON(ledgerFile))}));
  handle('admin-save',c=>{const v=validate(c);atomic(templateFile,JSON.stringify(v));return true});
@@ -37,7 +37,7 @@ if(!app.requestSingleInstanceLock())app.quit();else app.whenReady().then(async()
  handle('admin-copy',text=>{if(typeof text!=='string'||!text||text.length>32768)throw Error('没有可复制的内容');clipboard.writeText(text);return true});
  handle('admin-issue',async(c,label,key)=>{if(issuing)throw Error('正在生成，请稍候');issuing=true;try{
   const v=validate(c);if(!fs.existsSync(templateFile)||!require('node:util').isDeepStrictEqual(v,validate(readJSON(templateFile))))throw Error('请先保存当前服务器模板');if(typeof label!=='string'||!label.trim())throw Error('请填写设备名称');
-  const dst=smoke?{canceled:false,filePath:path.join(data,'synthetic.ats')}:await dialog.showSaveDialog(win,{title:'保存独立加密连接包',defaultPath:'device-connection.ats',filters:[{name:'隧舟连接包',extensions:['ats']}]});
+  const dst=smoke?{canceled:false,filePath:path.join(data,'synthetic.ats')}:await dialog.showSaveDialog(win,{title:'保存独立加密连接包',defaultPath:'device-connection.ats',filters:[{name:'隧帆连接包',extensions:['ats']}]});
   if(dst.canceled||!dst.filePath)return {saved:false};if(fs.existsSync(dst.filePath))throw Error('文件已存在，请选择新文件名');
   const i=await issue(v,label,key);fs.writeFileSync(dst.filePath,i.encrypted,{mode:0o600,flag:'wx'});
   const {passphrase,id,label:deviceLabel,register,revoke}=i;

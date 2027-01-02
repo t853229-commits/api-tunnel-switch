@@ -22,7 +22,7 @@ function render(s=current){
  $('connectionLabel').textContent=stable?'通道已就绪':config.host?'服务器连接':'尚未配置连接';
  $('endpoint').textContent=config.host?'127.0.0.1:'+config.localPort+(config.basePath||''):'导入配置后，一键连接';
  $('keyManage').hidden=!config.host||!hasKey;$('keySummary').textContent=hasKey?'已保存 · 可更换':'未保存';
- document.querySelector('.quick').hidden=!!config.host;$('quickSecret').hidden=!config.host||hasKey;
+ document.querySelector('.quick').hidden=false;$('profileCaption').textContent=config.host?'更换连接包':'首次使用';$('profileTitle').textContent=config.host?'导入或更换连接包':'收到管理员的连接包？';$('profileHint').textContent=locked?'请先断开连接，再更换连接包。':'导入文件、输入配对密码，即可连接。';$('quickSecret').hidden=!config.host||hasKey;
  $('secretStatus').textContent=hasKey?'API Key 已安全保存。如需更换可在上方单独操作。':'仅保存在系统加密存储。';
  usageControls();
 }
@@ -68,15 +68,15 @@ async function refreshEnv(announce=false){
 $('refreshEnv').onclick=()=>refreshEnv(true);
 bind('sshGuide','打开 SSH 指引',async()=>{await call(window.tunnel.installGuide,'ssh');return '已请求打开官方 SSH 安装指引。'});
 bind('codexGuide','打开 Codex 指引',async()=>{await call(window.tunnel.installGuide,'codex');return '已请求打开官方 Codex 安装指引。'});
-function usageControls(){const u=usageState;lock('usageLogin',current.state!=='connected'||u.logged);lock('usageRefresh',!u.logged||u.state==='loading');lock('usageLogout',!u.logged&&u.state!=='opening'&&u.state!=='error');lock('speedTest',current.state!=='connected');$('usagePeriod').disabled=active.has($('usagePeriod'))||u.state==='loading';}
+function usageControls(){const u=usageState;lock('usageLogin',current.state!=='connected'||u.logged);lock('usageRefresh',!u.logged||u.state==='loading');lock('usageLogout',!u.saved&&!u.logged&&u.state!=='opening'&&u.state!=='error');lock('speedTest',current.state!=='connected');$('usagePeriod').disabled=active.has($('usagePeriod'))||u.state==='loading';}
 function renderUsage(u){
- const prev=usageState;usageState=u;const n=v=>Number.isSafeInteger(v)?v.toLocaleString('zh-CN'):'—';const login=u.logged?(u.state==='error'?'已登录 · 统计失败':u.state==='loading'?'已登录 · 正在读取':'已登录'):(u.state==='opening'?'登录中 · 请在窗口完成':u.state==='error'?'登录或验证失败':'未登录用量账号');
+ const prev=usageState;usageState=u;const n=v=>Number.isSafeInteger(v)?v.toLocaleString('zh-CN'):'—';const login=u.logged?(u.state==='error'?'已登录 · 统计失败':u.state==='loading'?'已登录 · 正在读取':'已登录'):(u.state==='opening'?'登录中 · 请在窗口完成':u.state==='error'?'登录或验证失败':u.saved?'已保存登录 · 连接后自动恢复':'未登录用量账号');
  $('usageLoginStatus').textContent=login;$('usageLoginStatus').dataset.kind=u.state==='error'?'error':u.logged?'success':u.state==='opening'?'busy':'idle';
  $('apiLatency').textContent=!Number.isFinite(u.latencyMs)?'—':u.latencyMs+' ms';$('sshLatency').textContent=!Number.isFinite(u.handshakeMs)?'—':u.handshakeMs+' ms';
  $('usageHeadline').textContent=(Number.isFinite(u.latencyMs)?'API '+u.latencyMs+' ms · ':'')+(u.logged?'已登录':u.state==='opening'?'登录中':u.state==='error'?'需检查':'未登录');
- $('usagePeriod').value=String(u.period);const s=u.snapshot;$('usageZone').textContent=s?s.timeZone:u.logged?'待统计':'未登录';
+ $('usagePeriod').value=String(u.period);const s=u.snapshot;$('usageScope').textContent='—';$('usageZone').textContent=s?s.timeZone:u.logged?'待统计':'未登录';
  $('usageInput').textContent=n(s?.inputTokens);$('usageOutput').textContent=n(s?.outputTokens);$('usageCached').textContent=n(s?.cachedTokens);$('usageCost').textContent=s?.estimateUsd==null?'—':(s.costStatus==='partial'?'部分 ':'')+'$'+s.estimateUsd.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6});
- let note=u.message||'';if(s){note+=' · 请求 '+n(s.requests);if(s.coveragePartial)note+=' · 时间覆盖不完整';if(s.requests!==null&&[s.reported.input,s.reported.output,s.reported.cached].some(x=>x!==s.requests))note+=' · 部分 Token 未上报';if(u.state!=='ready')note+=' · 上次缓存结果';note+=' · 非账单 · '+new Date(s.updatedAt).toLocaleTimeString('zh-CN')}$('usageInfo').textContent=note;usageControls();if(u.logged&&!prev.logged&&!active.has($('usageLogin')))feedback('success','用量账号已登录','正在核对当前 Key 的用量。');if(u.state==='error'&&prev.state!=='error'&&!active.has($('usageLogin'))&&!active.has($('usageRefresh'))&&!active.has($('rotateKey')))feedback('error',u.logged?'已登录，但统计失败':'登录或统计失败',u.message||'请检查账号。')
+ let note=u.message||'';if(s){$('usageScope').textContent=s.scope==='key'?'当前设备 API Key':'本人账号全部 Key';if(s.keyHistory){const h=s.keyHistory;note+=' · 当前 Key 已留存记录 '+n(h.requests)+' 次，输入 '+n(h.inputTokens)+' / 输出 '+n(h.outputTokens)+' Token（非完整汇总）'}note+=' · 请求 '+n(s.requests);if(s.coveragePartial)note+=' · 时间覆盖不完整';if(s.requests!==null&&[s.reported.input,s.reported.output,s.reported.cached].some(x=>x!==s.requests))note+=' · 部分 Token 未上报';if(u.state!=='ready')note+=' · 上次缓存结果';note+=' · 非账单 · '+new Date(s.updatedAt).toLocaleTimeString('zh-CN')}$('usageInfo').textContent=note;usageControls();if(u.logged&&!prev.logged&&!active.has($('usageLogin')))feedback('success','用量账号已登录','正在核对当前 Key 的用量。');if(u.state==='error'&&prev.state!=='error'&&!active.has($('usageLogin'))&&!active.has($('usageRefresh'))&&!active.has($('rotateKey')))feedback('error',u.logged?'已登录，但统计失败':'登录或统计失败',u.message||'请检查账号。')
 }
 function usageResult(u,ok){renderUsage(u);if(u.state==='error')return result('error',u.logged?'已登录，但统计失败':'登录或统计失败',u.message||'请检查账号及 Key。');if(u.state==='opening'||(!u.logged&&u.state==='login'))return result('info','等待登录',u.message||'请在登录窗口完成。');if(u.state==='loading')return result('info','正在读取用量',u.message);return ok}
 bind('usageLogin','打开用量登录',async()=>usageResult(await call(window.tunnel.usageLogin),'已登录本人账号。'));

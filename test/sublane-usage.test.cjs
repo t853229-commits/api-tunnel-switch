@@ -15,3 +15,24 @@ test('member identity switch invalidates result',async()=>{let n=0;const get=asy
 test('server calendar timezone is displayed, invalid zone is not asserted as UTC',()=>{assert.equal(summarize(stats,catalog,id,1,now).timeZone,'UTC');assert.equal(summarize({...stats,time_zone:'bad/zone'},catalog,id,1,now).timeZone,'未确认')});
 test('model top 20 does not imply full cost coverage',()=>{const m={...row,requests:1,input_reported:1,output_reported:1,cached_reported:1};const all={...row,requests:21,input_reported:21,output_reported:21,cached_reported:21};const models=Array.from({length:21},()=>({id:'mock-model',...m}));const v=estimate(models,normalizeMetrics(all),catalog,false);assert.equal(v.matchedRequests,20);assert.equal(v.status,'partial')});
 test('administrator can view only personal endpoints and the proven own key',async()=>{const calls=[];const get=async p=>{calls.push(p);if(p==='/api/auth/state')return {initialized:true,user:{role:'admin',id:12}};if(p.startsWith('/api/keys?'))return {keys:[{id,prefix,enabled:true}],total:1};if(p.startsWith('/api/me/usage?'))return stats;if(p==='/api/pricing')return catalog;throw Error('unexpected')};assert.equal((await readPersonalUsage(get,KEY)).inputTokens,1000);assert(calls.some(p=>p.includes('key_id=7&include_keys=1')));assert(!calls.some(p=>/\/api\/(admin|usage|users|members)/.test(p)));await assert.rejects(readPersonalUsage(get,'sl_'+'B'.repeat(43)),/key_not_owned/)});
+
+
+test('old server: explicit account total and verified retained key history',async()=>{
+ const calls=[];const account={...stats,keys:undefined};
+ const get=async p=>{calls.push(p);if(p==='/api/auth/state')return {initialized:true,user:{role:'member',id:12}};
+ if(p.startsWith('/api/keys?'))return {keys:[{id,prefix,enabled:true}],total:1};
+ if(p.startsWith('/api/me/usage?'))return account;
+ if(p.startsWith('/api/me/requests?'))return {requests:[{id:90,key_id:id,user_id:12,started_at:now-100,input_tokens:70,output_tokens:20,cached_tokens:null}],next_cursor:0};
+ if(p==='/api/pricing')return catalog;throw Error('unexpected')};
+ const r=await readPersonalUsage(get,KEY,1);assert.equal(r.scope,'account');assert.equal(r.inputTokens,1000);assert.equal(r.keyHistory.inputTokens,70);assert.equal(r.keyHistory.cachedTokens,null);assert.equal(r.keyHistory.coveragePartial,true);
+ assert(calls.includes('/api/me/usage?days=1'));assert(calls.some(p=>p.startsWith('/api/me/requests?')));
+ const long=await readPersonalUsage(get,KEY,30);assert.equal(long.scope,'account');assert.equal(long.keyHistory,undefined)
+});
+test('old server: other-key or other-user records never contribute to device totals',async()=>{
+ const get=async p=>{if(p==='/api/auth/state')return {initialized:true,user:{role:'admin',id:12}};
+ if(p.startsWith('/api/keys?'))return {keys:[{id,prefix,enabled:true}],total:1};
+ if(p.startsWith('/api/me/usage?'))return {...stats,keys:undefined};
+ if(p.startsWith('/api/me/requests?'))return {requests:[{id:90,key_id:999,user_id:12,started_at:now-100,input_tokens:70000}],next_cursor:0};
+ return catalog};
+ const r=await readPersonalUsage(get,KEY,1);assert.equal(r.scope,'account');assert.equal(r.inputTokens,1000);assert.equal(r.keyHistory,undefined)
+});

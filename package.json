@@ -1,6 +1,6 @@
 {
   "name": "api-tunnel-switch",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "TunnelSail - local SSH API tunnel and reversible Codex provider switch",
   "main": "main.cjs",
   "private": true,

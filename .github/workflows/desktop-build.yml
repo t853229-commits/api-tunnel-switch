@@ -100,6 +100,9 @@ jobs:
           $env:ATS_PROFILE_SMOKE='1'
           node test/ui-smoke.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ATS_LEGACY_USAGE_SMOKE='1'
+          node test/ui-smoke.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify separate administrator program (Windows portable)
         if: runner.os == 'Windows'
         shell: pwsh

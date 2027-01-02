@@ -6,6 +6,10 @@ on:
     tags: ['v*']
     branches: ['feature/sublane-usage', 'feature/simple-onboarding', 'feature/usability-v015', 'feature/tunnelark-brand', 'feature/tunnelsail-brand']
 
+concurrency:
+  group: desktop-preview-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

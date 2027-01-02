@@ -116,7 +116,7 @@ async function smokeTest(win,controller,makeIcon,authHelper){
  await run('(()=>{const cfg='+JSON.stringify(f.config)+';for(const [k,v] of Object.entries(cfg)){const el=document.getElementById(k);if(el){if(el.type==="checkbox")el.checked=!!v;else el.value=v}}document.getElementById("apiKey").value='+JSON.stringify(f.key)+';document.getElementById("save").click()})()');
  }
  smokeStage='save/import state';
- await wait(async()=>fs.existsSync(cfgFile)&&fs.existsSync(secretFile)&&await run('!document.getElementById("toggle").disabled&&document.querySelector(".quick").hidden&&document.getElementById("endpoint").textContent.startsWith("127.0.0.1:")'));
+ await wait(async()=>fs.existsSync(cfgFile)&&fs.existsSync(secretFile)&&await run('!document.getElementById("toggle").disabled&&!document.querySelector(".quick").hidden&&document.getElementById("endpoint").textContent.startsWith("127.0.0.1:")'));
  // Wait for the renderer IPC completion before clicking; a durable file alone is not a ready UI.
  smokeStage='connect';await run('document.getElementById("toggle").click()');await wait(()=>controller.state==='connected');assert.equal(require('@iarna/toml').parse(fs.readFileSync(codexFile,'utf8')).model,'original');assert(!Object.hasOwn(controller.config,'model'));assert(await run('!document.getElementById("model")&&!document.getElementById("modelChoice")'));
  assert(!makeIcon('connected').isEmpty());assert(fs.existsSync(journal));assert(!fs.readFileSync(codexFile,'utf8').includes(f.key));
